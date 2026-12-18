@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# O Polígono — atalho para rodar o cubo.
+#
+#   ./poligono        abre na etapa 1, parado (espaço dá a partida)
+#   ./poligono 8      abre direto na etapa 8 (alta definição)
+#
+# Compila sozinho na primeira vez e sempre que o código mudar.
+set -euo pipefail
+cd "$(dirname "$0")"
+cargo build --release --quiet
+exec ./target/release/o-poligono "$@"
