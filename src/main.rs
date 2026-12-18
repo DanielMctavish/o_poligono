@@ -2,14 +2,16 @@
 //! Etapas: 1 vértices · 2 arestas · 3 pontos com luz · 4 animação · 5 luz suave
 //! · 6 faces densas · 7 bordas suaves · 8 alta definição (Ghostty/Kitty). Abre na 1, parado.
 //! Teclas: 1–8 etapa · espaço pausa · c cor · b chanfro · +/- zoom · m threads · q sai.
-//! Mouse: arrasta gira · scroll zoom · clique troca a cor. Enter (3+): Hello world.
+//! Mouse: arrasta gira · scroll zoom · clique troca a cor. Enter (3+): pergunte à LLM.
 
 mod canvas;
 mod config;
+mod font;
 mod geometry;
 mod gfx;
 mod input;
 mod light;
+mod llm;
 mod math;
 mod mesh;
 mod morph;
@@ -45,8 +47,7 @@ fn run(stage: usize) -> io::Result<()> {
 
     loop {
         let deadline = Instant::now() + period;
-        st.advance();
-        st.smooth();
+        input::tick(&mut st, &buf);
 
         if st.dirty {
             if buf.d.ok() {

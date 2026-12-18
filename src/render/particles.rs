@@ -63,30 +63,51 @@ fn halfblock(b: &mut Buffers, dots: &[Dot], size: f64) {
     });
 }
 
-/// Pinta o fundo e cada partícula como um disco de borda suave.
+const BAND: usize = 16; // linhas por faixa no desenho paralelo
+
+/// Pinta o fundo e cada partícula como um disco de borda suave. A imagem é
+/// dividida em faixas horizontais; cada thread pinta só as partículas que
+/// tocam a sua faixa (dezenas de milhares de partículas na etapa 8).
 fn splat(buf: &mut [u8], w: usize, h: usize, dots: &[Dot], r: f64) {
+    let bands = h.div_ceil(BAND).max(1);
+    let mut bins: Vec<Vec<u32>> = vec![Vec::new(); bands];
+    for (i, d) in dots.iter().enumerate() {
+        let cy = d.y * h as f64;
+        let b0 = ((cy - r - 1.0).max(0.0) as usize / BAND).min(bands - 1);
+        let b1 = ((cy + r + 1.0).max(0.0) as usize / BAND).min(bands - 1);
+        for bin in &mut bins[b0..=b1] {
+            bin.push(i as u32);
+        }
+    }
     let bg = BG.map(|v| v as u8);
-    buf.par_chunks_mut(w * 3).for_each(|row| {
-        for px in row.chunks_exact_mut(3) {
+    buf.par_chunks_mut(w * 3 * BAND).zip(bins.par_iter()).enumerate().for_each(|(bi, (band, bin))| {
+        for px in band.chunks_exact_mut(3) {
             px.copy_from_slice(&bg);
         }
+        let top = bi * BAND;
+        let rows = band.len() / (w * 3);
+        for &i in bin {
+            disc(band, w, top, rows, &dots[i as usize], r, h);
+        }
     });
-    for d in dots {
-        let (cx, cy) = (d.x * w as f64, d.y * h as f64);
-        let x0 = (cx - r - 1.0).floor().max(0.0) as usize;
-        let y0 = (cy - r - 1.0).floor().max(0.0) as usize;
-        let x1 = ((cx + r + 1.0).ceil().max(0.0) as usize).min(w);
-        let y1 = ((cy + r + 1.0).ceil().max(0.0) as usize).min(h);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let dist = (x as f64 + 0.5 - cx).hypot(y as f64 + 0.5 - cy);
-                let a = (r + 0.5 - dist).clamp(0.0, 1.0);
-                if a > 0.0 {
-                    let i = (y * w + x) * 3;
-                    for k in 0..3 {
-                        let v = buf[i + k] as f64 * (1.0 - a) + d.rgb[k].clamp(0.0, 255.0) * a;
-                        buf[i + k] = v.round() as u8;
-                    }
+}
+
+/// Um disco, recortado às linhas `top..top+rows` da imagem.
+fn disc(band: &mut [u8], w: usize, top: usize, rows: usize, d: &Dot, r: f64, h: usize) {
+    let (cx, cy) = (d.x * w as f64, d.y * h as f64);
+    let x0 = (cx - r - 1.0).floor().max(0.0) as usize;
+    let x1 = ((cx + r + 1.0).ceil().max(0.0) as usize).min(w);
+    let y0 = ((cy - r - 1.0).floor().max(0.0) as usize).max(top);
+    let y1 = ((cy + r + 1.0).ceil().max(0.0) as usize).min(top + rows);
+    let rgb = d.rgb.map(|v| v.clamp(0.0, 255.0));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let dist = (x as f64 + 0.5 - cx).hypot(y as f64 + 0.5 - cy);
+            let a = (r + 0.5 - dist).clamp(0.0, 1.0);
+            if a > 0.0 {
+                let i = ((y - top) * w + x) * 3;
+                for k in 0..3 {
+                    band[i + k] = (band[i + k] as f64 * (1.0 - a) + rgb[k] * a).round() as u8;
                 }
             }
         }

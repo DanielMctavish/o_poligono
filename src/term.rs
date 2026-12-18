@@ -79,12 +79,17 @@ pub fn compose(st: &State, b: &Buffers, threads: usize, out: &mut String) {
 }
 
 fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
+    if let Some(q) = &st.typing {
+        let line = format!(" › pergunte ao Polígono: {q}█   (Enter envia · vazio = Hello world · Esc cancela)");
+        return push_padded(out, &line, d.cols);
+    }
     let mode = if st.parallel { format!("{threads} threads") } else { "1 thread".to_string() };
     let note = if st.stage == 8 && !st.gfx { " (terminal sem imagens: mostrando a 7)" } else { "" };
     let bevel = if st.stage >= 7 { format!(" · chanfro {:.0}%", st.bevel_size() * 100.0) } else { String::new() };
     let bevel = if st.paused { format!("{bevel} · pausado") } else { bevel };
+    let bevel = if st.llm.busy() { format!("{bevel} · pensando…") } else { bevel };
     let status = format!(
-        " {}/{} {}{}{} │ {:.1} ms · {} │ 1-{} etapas · arrasta · scroll · espaço pausa · c cor · b chanfro · enter hello · +/- zoom · m threads · q sai",
+        " {}/{} {}{}{} │ {:.1} ms · {} │ 1-{} etapas · arrasta · scroll · espaço pausa · c cor · b chanfro · enter pergunta · +/- zoom · m threads · q sai",
         st.stage,
         STAGES.len(),
         STAGES[st.stage - 1],
@@ -94,12 +99,17 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         mode,
         STAGES.len(),
     );
+    push_padded(out, &status, d.cols);
+}
+
+/// Escreve `text` cortado/completado para ocupar exatamente `cols` colunas.
+fn push_padded(out: &mut String, text: &str, cols: usize) {
     let mut n = 0;
-    for ch in status.chars().take(d.cols) {
+    for ch in text.chars().take(cols) {
         out.push(ch);
         n += 1;
     }
-    push_repeat(out, ' ', d.cols - n);
+    push_repeat(out, ' ', cols - n);
 }
 
 fn push_repeat(out: &mut String, ch: char, n: usize) {

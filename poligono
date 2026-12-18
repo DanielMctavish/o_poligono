@@ -4,8 +4,19 @@
 #   ./poligono        abre na etapa 1, parado (espaço dá a partida)
 #   ./poligono 8      abre direto na etapa 8 (alta definição)
 #
-# Compila sozinho na primeira vez e sempre que o código mudar.
+# Compila sozinho na primeira vez e sempre que o código mudar. Se a LLM local
+# estiver instalada (llm/), sobe o servidor do modelo e o desliga ao sair.
+#   O_POLIGONO_NGL=0 ./poligono 8     # roda o modelo na CPU/RAM em vez da placa
 set -euo pipefail
 cd "$(dirname "$0")"
 cargo build --release --quiet
-exec ./target/release/o-poligono "$@"
+
+SERVER=llm/llama.cpp/build/bin/llama-server
+MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
+if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/null; then
+  "$SERVER" -m "$MODEL" --port 8080 -c 4096 -ngl "${O_POLIGONO_NGL:-99}" --jinja \
+    >llm/server.log 2>&1 &
+  trap 'kill $! 2>/dev/null' EXIT
+fi
+
+./target/release/o-poligono "$@"

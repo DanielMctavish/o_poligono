@@ -7,28 +7,17 @@
 use rayon::prelude::*;
 
 use crate::canvas::Dims;
+use crate::font;
 use crate::geometry::{Poly, Proj, Scene};
 use crate::light::{compute_light, shade_smooth, Scheme};
 
-pub const TEXT: &str = "Hello world";
+pub const HELLO: &str = "Hello world";
+const MAX_LINE: usize = 16; // letras por linha do texto
 const DURATION: f64 = 2.4; // segundos da ida (e da volta)
 const MAX_DELAY: f64 = 0.35; // fração da animação usada para escalonar as saídas
-const STEP: usize = 2; // amostragem do cubo, em subpixels braille
+pub const STEP: usize = 2; // amostragem nas etapas 3–7, em subpixels braille
+pub const HD_STEP: usize = 3; // amostragem na etapa 8, em pixels reais (muito mais partículas)
 const WOBBLE: f64 = 0.0018; // tremor das letras paradas
-
-/// Fonte bitmap 5×7 só com as letras necessárias.
-fn glyph(c: char) -> [&'static str; 7] {
-    match c {
-        'H' => ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-        'e' => [".....", ".....", ".###.", "#...#", "#####", "#....", ".###."],
-        'l' => [".##..", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
-        'o' => [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###."],
-        'w' => [".....", ".....", "#...#", "#...#", "#.#.#", "#.#.#", ".#.#."],
-        'r' => [".....", ".....", "#.##.", "##..#", "#....", "#....", "#...."],
-        'd' => ["....#", "....#", ".##.#", "#..##", "#...#", "#...#", ".####"],
-        _ => ["...", "...", "...", "...", "...", "...", "..."],
-    }
-}
 
 /// Gerador pseudoaleatório xorshift (sem dependências).
 struct Rng(u64);
@@ -83,11 +72,13 @@ impl Morph {
         self.dir = -self.dir;
     }
 
-    /// Desmancha o cubo da cena atual rumo ao texto.
-    pub fn start(sc: &Scene, pr: Proj, d: &Dims, scheme: Scheme) -> Self {
-        let srcs = sample_cube(sc, pr, d, scheme);
-        let spacing = [STEP as f64 / d.bw as f64, STEP as f64 / d.bh as f64];
-        let (tgts, colors) = text_targets(d, spacing, scheme);
+    /// Desmancha o cubo da cena atual rumo ao texto. `grid` é a grade de
+    /// amostragem (largura, altura, passo): quanto mais fina, mais partículas.
+    pub fn start(sc: &Scene, pr: Proj, d: &Dims, grid: (usize, usize, usize), scheme: Scheme, text: &str) -> Self {
+        let srcs = sample_cube(sc, pr, grid, scheme);
+        let (gw, gh, step) = grid;
+        let spacing = [step as f64 / gw as f64, step as f64 / gh as f64];
+        let (tgts, colors) = text_targets(d, spacing, scheme, text);
         if srcs.is_empty() || tgts.is_empty() {
             return Morph::default();
         }
@@ -156,56 +147,49 @@ impl Particle {
     }
 }
 
-/// Pontos do cubo visível, com a cor que têm na tela.
-fn sample_cube(sc: &Scene, pr: Proj, d: &Dims, scheme: Scheme) -> Vec<([f64; 2], [f64; 3])> {
+/// Pontos do cubo visível, com a cor que têm na tela (uma linha por tarefa).
+fn sample_cube(sc: &Scene, pr: Proj, (gw, gh, step): (usize, usize, usize), scheme: Scheme) -> Vec<([f64; 2], [f64; 3])> {
     let polys = Poly::build(sc, pr);
-    let mut out = Vec::new();
-    for y in (0..d.bh).step_by(STEP) {
-        for x in (0..d.bw).step_by(STEP) {
-            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
-            if let Some(q) = polys.iter().find(|q| q.near(px, py, 0.0) && q.dist(px, py) >= 0.0) {
+    let rows: Vec<usize> = (0..gh).step_by(step).collect();
+    rows.par_iter()
+        .flat_map_iter(|&y| {
+            let polys = &polys;
+            (0..gw).step_by(step).filter_map(move |x| {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let q = polys.iter().find(|q| q.near(px, py, 0.0) && q.dist(px, py) >= 0.0)?;
                 let rgb = shade_smooth(compute_light(&q.point(px, py), &q.n), scheme);
-                out.push(([px / d.bw as f64, py / d.bh as f64], rgb));
-            }
-        }
-    }
-    out
+                Some(([px / gw as f64, py / gh as f64], rgb))
+            })
+        })
+        .collect()
 }
 
-/// Pontos que desenham o texto, centralizado, e a cor de cada um.
-fn text_targets(d: &Dims, spacing: [f64; 2], scheme: Scheme) -> (Vec<[f64; 2]>, Vec<[f64; 3]>) {
-    let glyphs: Vec<[&str; 7]> = TEXT.chars().map(glyph).collect();
-    let cols: usize = glyphs.iter().map(|g| g[0].len() + 1).sum::<usize>() - 1;
+/// Pontos que desenham o texto, centralizado e em várias linhas, e a cor de cada um.
+fn text_targets(d: &Dims, spacing: [f64; 2], scheme: Scheme, text: &str) -> (Vec<[f64; 2]>, Vec<[f64; 3]>) {
+    let (px, cols, rows) = font::layout(text, MAX_LINE);
     // proporção física da área (largura / altura), para os pixels da fonte saírem quadrados
     let aspect = (d.wi as f64 * d.cell_px.0) / (d.hi as f64 * d.cell_px.1).max(1.0);
-    let mut sx = 0.84 / cols as f64;
+    let mut sx = 0.86 / cols;
     let mut sy = sx * aspect;
-    if 7.0 * sy > 0.45 {
-        sy = 0.45 / 7.0;
+    if rows * sy > 0.8 {
+        sy = 0.8 / rows;
         sx = sy / aspect;
     }
-    let (x0, y0) = ((1.0 - cols as f64 * sx) / 2.0, (1.0 - 7.0 * sy) / 2.0);
+    let (x0, y0) = ((1.0 - cols * sx) / 2.0, (1.0 - rows * sy) / 2.0);
     let kx = (sx / spacing[0]).round().max(1.0) as usize;
     let ky = (sy / spacing[1]).round().max(1.0) as usize;
 
     let (mut pts, mut colors) = (Vec::new(), Vec::new());
-    let mut col0 = 0;
-    for g in &glyphs {
-        for (row, line) in g.iter().enumerate() {
-            for (c, ch) in line.chars().enumerate() {
-                if ch != '#' {
-                    continue;
-                }
-                for j in 0..ky {
-                    for i in 0..kx {
-                        let fy = row as f64 + (j as f64 + 0.5) / ky as f64;
-                        pts.push([x0 + ((col0 + c) as f64 + (i as f64 + 0.5) / kx as f64) * sx, y0 + fy * sy]);
-                        colors.push(shade_smooth(0.95 - 0.45 * fy / 7.0, scheme)); // topo mais claro
-                    }
-                }
+    for &(c, r) in &px {
+        for j in 0..ky {
+            for i in 0..kx {
+                let fy = r + (j as f64 + 0.5) / ky as f64;
+                pts.push([x0 + (c + (i as f64 + 0.5) / kx as f64) * sx, y0 + fy * sy]);
+                // degradê por linha de texto: topo de cada letra mais claro
+                let local = (fy % (font::ROWS as f64 + 3.0)) / font::ROWS as f64;
+                colors.push(shade_smooth(0.95 - 0.45 * local.min(1.0), scheme));
             }
         }
-        col0 += g[0].len() + 1;
     }
     (pts, colors)
 }

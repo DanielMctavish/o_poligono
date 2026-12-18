@@ -6,7 +6,8 @@ use crate::config::{BEVELS, DEFAULT_BEVEL, START_PAUSED, ROTATE_SPEED, SMOOTH, S
 use crate::canvas::Dims;
 use crate::geometry::{Proj, Scene};
 use crate::light::Scheme;
-use crate::morph::Morph;
+use crate::llm::Llm;
+use crate::morph::{Morph, HD_STEP, HELLO, STEP};
 use crate::math::{mul, orthonormalize, rx, ry, rz, Mat};
 
 pub struct Mouse {
@@ -35,6 +36,8 @@ pub struct State {
     pub ms: f64, // tempo médio de cálculo do quadro
     pub mouse: Mouse,
     pub morph: Morph, // efeito Hello world (Enter, etapas 3+)
+    pub typing: Option<String>, // pergunta sendo digitada
+    pub llm: Llm,
 }
 
 fn initial_pose() -> Mat {
@@ -61,6 +64,8 @@ impl State {
             gfx: crate::gfx::supported(),
             ms: 0.0,
             morph: Morph::default(),
+            typing: None,
+            llm: Llm::default(),
             mouse: Mouse { pressed: false, last: (0, 0), down: (0, 0), moved: false, last_move: now },
         }
     }
@@ -81,7 +86,8 @@ impl State {
         if self.dragging || self.morph.active() {
             return; // o cubo fica congelado enquanto vira texto
         }
-        let auto = if self.paused { 0.0 } else { ROTATE_SPEED };
+        // pensando: gira 4× mais rápido, mesmo pausado
+        let auto = if self.llm.busy() { ROTATE_SPEED * 4.0 } else if self.paused { 0.0 } else { ROTATE_SPEED };
         self.pend[0] += (auto * 0.7 + self.vel[0]) * dt;
         self.pend[1] += (auto + self.vel[1]) * dt;
         self.pend[2] += auto * 0.3 * dt;
@@ -129,19 +135,50 @@ impl State {
     }
 
     /// Enter: desmancha o cubo em "Hello world", ou desfaz (também no meio do voo).
-    pub fn toggle_morph(&mut self, d: &Dims) {
-        if self.stage < 3 {
+    /// Enter: abre a pergunta; com o texto na tela, desfaz (também no meio do voo).
+    pub fn on_enter(&mut self) {
+        if self.stage < 3 || self.llm.busy() {
             return;
         }
         if self.morph.active() {
             self.morph.reverse();
         } else {
-            let sc = Scene::new(&self.m, self.bevel_size());
-            let pr = Proj::new(d.bw.min(d.bh) as f64 * 0.2 * self.zoom, d.bw, d.bh);
-            self.morph = Morph::start(&sc, pr, d, self.scheme);
-            self.pend = [0.0; 3];
-            self.vel = [0.0; 2];
+            self.typing = Some(String::new());
         }
+        self.dirty = true;
+    }
+
+    /// Envia a pergunta digitada; vazia mostra o "Hello world" de sempre.
+    pub fn submit(&mut self, d: &Dims, hd: (usize, usize)) {
+        let q = self.typing.take().unwrap_or_default();
+        if q.trim().is_empty() {
+            self.start_morph(d, hd, HELLO);
+        } else {
+            self.llm.ask(q);
+        }
+        self.dirty = true;
+    }
+
+    /// A resposta chegou? Então o cubo se desmancha nela.
+    pub fn poll_llm(&mut self, d: &Dims, hd: (usize, usize)) {
+        if let Some(answer) = self.llm.poll() {
+            let text = answer.unwrap_or_else(|e| e);
+            self.start_morph(d, hd, &text);
+        }
+    }
+
+    /// Desmancha o cubo em `text`. `hd`: tamanho da imagem da etapa 8
+    /// (lá a amostragem é em pixels reais).
+    fn start_morph(&mut self, d: &Dims, hd: (usize, usize), text: &str) {
+        if self.stage < 3 || self.morph.active() {
+            return;
+        }
+        let sc = Scene::new(&self.m, self.bevel_size());
+        let grid = if self.stage == 8 && self.gfx { (hd.0, hd.1, HD_STEP) } else { (d.bw, d.bh, STEP) };
+        let pr = Proj::new(grid.0.min(grid.1) as f64 * 0.2 * self.zoom, grid.0, grid.1);
+        self.morph = Morph::start(&sc, pr, d, grid, self.scheme, text);
+        self.pend = [0.0; 3];
+        self.vel = [0.0; 2];
         self.dirty = true;
     }
 

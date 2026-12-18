@@ -6,6 +6,8 @@ use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, 
 
 use crate::canvas::{Buffers, Dims};
 use crate::config::{DRAG_K, STAGES};
+
+const MAX_QUESTION: usize = 120;
 use crate::state::State;
 
 pub enum Flow {
@@ -19,6 +21,10 @@ pub fn handle(st: &mut State, b: &mut Buffers, ev: Event) -> Flow {
             if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
                 return Flow::Quit;
             }
+            if st.typing.is_some() {
+                type_key(st, b, k.code); // digitando: as teclas viram texto
+                return Flow::Continue;
+            }
             match k.code {
                 KeyCode::Char(c) if c.is_ascii_digit() => {
                     let n = c as usize - '0' as usize;
@@ -30,7 +36,7 @@ pub fn handle(st: &mut State, b: &mut Buffers, ev: Event) -> Flow {
                 KeyCode::Char(' ') => st.toggle_pause(),
                 KeyCode::Char('c') => st.cycle_color(),
                 KeyCode::Char('b') => st.cycle_bevel(),
-                KeyCode::Enter => st.toggle_morph(&b.d),
+                KeyCode::Enter => st.on_enter(),
                 KeyCode::Char('+') | KeyCode::Char('=') => st.set_zoom(st.zoom * 1.1),
                 KeyCode::Char('-') => st.set_zoom(st.zoom / 1.1),
                 KeyCode::Char('m') => st.toggle_parallel(),
@@ -48,6 +54,27 @@ pub fn handle(st: &mut State, b: &mut Buffers, ev: Event) -> Flow {
         _ => {}
     }
     Flow::Continue
+}
+
+/// Quadro a quadro: rotação, suavização e a resposta da LLM.
+pub fn tick(st: &mut State, b: &Buffers) {
+    st.advance();
+    st.smooth();
+    st.poll_llm(&b.d, (b.hd.w, b.hd.h));
+}
+
+fn type_key(st: &mut State, b: &Buffers, code: KeyCode) {
+    let Some(buf) = st.typing.as_mut() else { return };
+    match code {
+        KeyCode::Enter => st.submit(&b.d, (b.hd.w, b.hd.h)),
+        KeyCode::Esc => st.typing = None,
+        KeyCode::Backspace => {
+            buf.pop();
+        }
+        KeyCode::Char(c) if buf.chars().count() < MAX_QUESTION => buf.push(c),
+        _ => {}
+    }
+    st.dirty = true;
 }
 
 fn mouse(st: &mut State, b: &Buffers, me: MouseEvent) {
