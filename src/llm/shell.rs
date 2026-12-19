@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use super::{note, Slot};
 
 /// Tempo máximo de um comando.
-const TIMEOUT: Duration = Duration::from_secs(60);
+const TIMEOUT: Duration = Duration::from_secs(180); // npm install pode demorar
 /// Letras da saída devolvidas ao modelo: o começo e o fim, se for longa.
 const HEAD: usize = 3000;
 const TAIL: usize = 2500;
@@ -54,20 +54,42 @@ pub fn run(cmd: &str, slot: &Slot) -> String {
     if cmd.trim().is_empty() {
         return "Comando vazio.".into();
     }
-    if mode() == Mode::Ask && !approved(&format!("executar no terminal:  {cmd}"), slot) {
-        note(slot, format!("recusado: {cmd}"));
-        return format!("O usuário RECUSOU executar `{cmd}`. Não tente de novo; explique ou pergunte o que ele prefere.");
+    if let Some(why) = super::scope::misfit(cmd, &cwd()) {
+        note(slot, format!("não executou (stack errada): {cmd}"));
+        return why;
     }
     if let Some(p) = server(cmd) {
         note(slot, format!("não executou (servidor): {cmd}"));
         return format!(
-            "NÃO EXECUTADO: `{p}` inicia um servidor ou programa que fica rodando para sempre, e aqui cada comando \
-             tem limite de 60 s. Não diga que está rodando. Termine a resposta dizendo ao usuário o comando para \
-             ele mesmo rodar, num bloco ```."
+            "NÃO EXECUTADO: `{p}` inicia um servidor ou programa que fica rodando, e o terminal espera cada \
+             comando terminar. Faça a instalação (ex.: npm install) aqui no terminal, separada, e depois \
+             chame iniciar_servidor só com `{p}` e a pasta do projeto: ela o deixa rodando em segundo plano \
+             e devolve a URL."
         );
+    }
+    if let Some(why) = harmful(cmd) {
+        note(slot, format!("não executou: {cmd}"));
+        return format!("NÃO EXECUTADO: {why}");
+    }
+    if mode() == Mode::Ask && !approved(&format!("executar no terminal:  {cmd}"), slot) {
+        note(slot, format!("recusado: {cmd}"));
+        return format!("O usuário RECUSOU executar `{cmd}`. Não tente de novo; explique ou pergunte o que ele prefere.");
     }
     note(slot, format!("executando: {cmd}"));
     exec(cmd, slot)
+}
+
+/// Comandos que destroem o que existe: recusados sempre (para apagar há a ferramenta apagar, que usa a Lixeira).
+fn harmful(cmd: &str) -> Option<&'static str> {
+    let words: Vec<&str> = cmd.split(|c: char| c.is_whitespace() || c == ';' || c == '&' || c == '|').filter(|w| !w.is_empty()).collect();
+    let rm = words.windows(2).any(|w| w[0] == "rm" && w[1].starts_with('-') && w[1].contains(['r', 'R']));
+    if rm {
+        return Some("rm -r apaga sem volta. Num projeto existente não apague nem recrie nada: mude só o necessário com \
+                     editar_arquivo. Se o usuário pediu para apagar, use a ferramenta apagar (vai para a Lixeira).");
+    }
+    words.contains(&"create-react-app").then_some(
+        "create-react-app é obsoleto. Projeto existente: não recrie, edite os arquivos. Projeto novo: \
+         npm create vite@latest nome -- --template react, numa pasta que ainda não existe.")
 }
 
 /// Comandos que sobem servidores ou ficam observando arquivos (nunca terminam).
@@ -92,10 +114,19 @@ fn server(cmd: &str) -> Option<&'static str> {
     }).copied()
 }
 
+/// `gone` foi apagada: se o terminal estava dentro dela, sobe para a pasta de cima.
+pub fn leave(gone: &std::path::Path) {
+    let mut c = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    if c.as_ref().is_some_and(|p| p.starts_with(gone)) {
+        *c = gone.parent().map(std::path::Path::to_path_buf);
+    }
+}
+
 /// A pasta atual da sessão de terminal (onde caminhos relativos caem).
 pub fn cwd() -> PathBuf {
     let mut c = CWD.lock().unwrap_or_else(|e| e.into_inner());
-    c.get_or_insert_with(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))).clone()
+    // começa no HOME, nunca na pasta de onde o programa foi aberto (o repositório do Polígono)
+    c.get_or_insert_with(|| std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)).clone()
 }
 
 /// Pede a aprovação de `what` e espera a resposta (ou o cancelamento da
@@ -123,19 +154,42 @@ pub fn approved(what: &str, slot: &Slot) -> bool {
     }
 }
 
+/// Instalações e builds rodam num pseudo-terminal (`script`): assim npm, yarn,
+/// pip, cargo e git desenham o progresso, que o painel mostra. O resto não:
+/// num terminal, `npm create` e afins fazem perguntas e ficariam esperando.
+fn wants_pty(cmd: &str) -> bool {
+    let w: Vec<&str> = cmd.split(|c: char| c.is_whitespace() || ";&|".contains(c)).filter(|x| !x.is_empty()).collect();
+    let pair = |a: &[&str], b: &[&str]| w.windows(2).any(|p| a.contains(&p[0]) && b.contains(&p[1]));
+    pair(&["npm", "pnpm", "bun"], &["install", "i", "ci", "add", "update"])
+        || pair(&["yarn"], &["install", "add"]) || w.last() == Some(&"yarn")
+        || pair(&["pip", "pip3"], &["install"]) || pair(&["cargo"], &["build", "install", "fetch"])
+        || pair(&["git"], &["clone", "pull", "fetch"]) || pair(&["brew"], &["install", "upgrade"])
+}
+
 fn exec(cmd: &str, slot: &Slot) -> String {
     let cwd = cwd();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let script = format!("{cmd}\n__s=$?\nprintf '\\n{MARK}%s' \"$(pwd)\"\nexit $__s");
-    let mut command = Command::new(&shell);
+    let pty = wants_pty(cmd);
+    let title = format!("{} $ {cmd}", super::files::pretty(&cwd));
+    if let Ok(mut s) = slot.lock() {
+        s.console = Some(super::console::Console::new(title));
+    }
+    let mut command = if pty {
+        let mut c = Command::new("script");
+        c.args(["-q", "/dev/null", &shell, "-c", &format!("stty cols 100 rows 30 2>/dev/null\n{script}")]);
+        c.env("TERM", "xterm-256color");
+        c
+    } else {
+        let mut c = Command::new(&shell);
+        c.arg("-c").arg(&script).env("TERM", "dumb");
+        c
+    };
     command
-        .arg("-c")
-        .arg(&script)
         .current_dir(&cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("TERM", "dumb")
         .env("NO_COLOR", "1")
         .env("PAGER", "cat")
         .env("GIT_PAGER", "cat");
@@ -145,17 +199,35 @@ fn exec(cmd: &str, slot: &Slot) -> String {
         Ok(c) => c,
         Err(e) => return format!("Não consegui iniciar o shell {shell}: {e}"),
     };
-    let reader = |r: Option<Box<dyn Read + Send>>| {
+    // lê aos poucos: cada pedaço vai para o painel (ao vivo) e para o relatório do modelo
+    let reader = |r: Option<Box<dyn Read + Send>>, k: usize, slot: Slot| {
         thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(r) = r {
-                let _ = r.take(4_000_000).read_to_end(&mut buf);
+            let (mut buf, mut chunk, mut shown) = (Vec::new(), [0u8; 4096], 0);
+            let Some(mut r) = r else { return String::new() };
+            while let Ok(n) = r.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                if buf.len() < 4_000_000 {
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                // só o que já é UTF-8 completo (uma letra pode vir partida entre dois pedaços)
+                let ok = match std::str::from_utf8(&buf[shown..]) {
+                    Ok(s) => s.len(),
+                    Err(e) => e.valid_up_to(),
+                };
+                if let (Ok(text), Ok(mut s)) = (std::str::from_utf8(&buf[shown..shown + ok]), slot.lock()) {
+                    if let Some(c) = s.console.as_mut() {
+                        c.feed(k, text);
+                    }
+                }
+                shown += ok;
             }
             String::from_utf8_lossy(&buf).into_owned()
         })
     };
-    let out = reader(child.stdout.take().map(|r| Box::new(r) as Box<dyn Read + Send>));
-    let err = reader(child.stderr.take().map(|r| Box::new(r) as Box<dyn Read + Send>));
+    let out = reader(child.stdout.take().map(|r| Box::new(r) as Box<dyn Read + Send>), 0, slot.clone());
+    let err = reader(child.stderr.take().map(|r| Box::new(r) as Box<dyn Read + Send>), 1, slot.clone());
     let start = Instant::now();
     let mut why = None;
     let status = loop {
@@ -169,8 +241,8 @@ fn exec(cmd: &str, slot: &Slot) -> String {
             why = Some(if cancelled {
                 "o comando foi interrompido pelo usuário e ENCERRADO"
             } else {
-                "o comando passou do limite de 60 s e foi ENCERRADO: ele NÃO está mais rodando. Programas que não \
-                 terminam (servidores, watch) não podem rodar aqui; diga ao usuário o comando para ele rodar"
+                "o comando passou do limite de 3 min e foi ENCERRADO: ele NÃO está mais rodando. Programas que não \
+                 terminam (servidores, watch) vão pela ferramenta iniciar_servidor"
             });
             // o grupo inteiro: o shell e o que ele iniciou
             let _ = Command::new("kill").args(["-9", &format!("-{}", child.id())]).status();
@@ -188,7 +260,14 @@ fn exec(cmd: &str, slot: &Slot) -> String {
             *CWD.lock().unwrap_or_else(|e| e.into_inner()) = Some(PathBuf::from(dir));
         }
     }
-    let code = status.and_then(|s| s.code()).map_or("?".to_string(), |c| c.to_string());
+    let exit = status.and_then(|s| s.code());
+    if let Ok(mut s) = slot.lock() {
+        if let Some(c) = s.console.as_mut() {
+            c.finish(if why.is_some() { None } else { exit });
+        }
+    }
+    let stdout = super::console::settle(&stdout); // barras de progresso: só o estado final
+    let code = exit.map_or("?".to_string(), |c| c.to_string());
     let mut rep = format!("COMANDO: {cmd}\nPASTA: {}\n", cwd.display());
     if let Some(w) = why {
         rep.push_str(&format!("ATENÇÃO: {w}.\n"));

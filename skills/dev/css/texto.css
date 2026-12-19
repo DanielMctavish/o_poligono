@@ -1,0 +1,18 @@
+/* # Reticências (...) em texto que não cabe: text-overflow ellipsis, line-clamp */
+/* Uma linha: as TRÊS propriedades juntas, e o elemento precisa de largura
+   limitada (block/inline-block com width ou dentro de flex com min-width: 0).
+   Várias linhas: -webkit-line-clamp (funciona em todos os navegadores). */
+.uma-linha {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flex-item { min-width: 0; } /* sem isso o ellipsis não funciona num filho flex */
+
+.tres-linhas {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}

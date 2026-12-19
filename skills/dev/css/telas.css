@@ -1,0 +1,88 @@
+/* # Tela de login moderna / formulário de cadastro bonito (layout, card, labels) */
+/* Erro comum: pôr flex + height 100vh NO PRÓPRIO card (o card vira a tela
+   toda). Certo: o .pagina põe o card no meio com grid; o card tem largura
+   máxima. Todo input com <label for> (placeholder não é label), type
+   certo (email, password) e autocomplete. Erro só depois de o usuário
+   mexer: :user-invalid (não :invalid, que já pinta tudo de vermelho ao
+   abrir). Defina no :root toda variável usada. Serve para login (email,
+   senha, botão entrar) e cadastro (nome, email, senha, botão enviar).
+   HTML (as classes do HTML têm de bater com as do CSS):
+   <main class="pagina"><form class="login"><h1>Entrar</h1>
+   <label class="campo">E-mail <input class="input" type="email"
+   autocomplete="email" required></label> ...
+   <button class="btn" type="submit">Entrar</button></form></main> */
+:root { --primaria: #4f46e5; --primaria-hover: #4338ca; --texto: #111827;
+  --suave: #6b7280; --borda: #e5e7eb; --erro: #dc2626; --raio: 0.75rem; }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; color: var(--texto); }
+.pagina { min-height: 100dvh; display: grid; place-items: center; padding: 1rem;
+  background: linear-gradient(135deg, #eef2ff, #f8fafc); }
+.login { width: min(100%, 24rem); display: grid; gap: 1rem; padding: 2rem; background: #fff;
+  border-radius: var(--raio); box-shadow: 0 10px 30px rgb(0 0 0 / 0.08); }
+.campo { display: grid; gap: 0.25rem; font-size: 0.875rem; font-weight: 500; }
+.input { padding: 0.75rem 1rem; font: inherit; font-weight: 400; border: 1px solid var(--borda); border-radius: var(--raio); }
+.input:focus-visible { outline: 2px solid var(--primaria); outline-offset: 1px; }
+.input:user-invalid { border-color: var(--erro); }
+.btn { padding: 0.75rem; font: inherit; font-weight: 600; color: #fff; background: var(--primaria);
+  border: 0; border-radius: var(--raio); cursor: pointer; }
+.btn:hover { background: var(--primaria-hover); }
+.btn:focus-visible { outline: 3px solid var(--primaria); outline-offset: 2px; }
+
+/* # Navbar responsiva com menu hambúrguer no mobile (só CSS ou com JS, acessível) */
+/* Mobile first: no celular os links ficam escondidos e o hambúrguer
+   aparece; de 48rem para cima (min-width) os links aparecem. SÓ HTML/CSS:
+   checkbox + label. HTML: <header class="nav"><a class="logo" href="#">Logo</a>
+   <input type="checkbox" id="menu" class="nav__toggle">
+   <label for="menu" class="nav__burger" aria-label="Abrir menu">☰</label>
+   <ul class="nav__links"><li><a href="#">Início</a></li>...</ul></header>
+   Com JS: <button aria-expanded="false"> e troque aria-expanded no clique.
+   Nunca <div> como botão. */
+body { margin: 0; font-family: system-ui, sans-serif; }
+.nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  padding: 1rem; position: sticky; top: 0; background: #fff; border-bottom: 1px solid #e5e7eb; }
+.nav__toggle { position: absolute; opacity: 0; }          /* focável pelo Tab */
+.nav__toggle:focus-visible + .nav__burger { outline: 2px solid #4f46e5; }
+.nav__burger { cursor: pointer; font-size: 1.5rem; }
+.nav__links { display: none; flex-basis: 100%; flex-direction: column; gap: 0.25rem; list-style: none; margin: 0; padding: 0.5rem 0 0; }
+.nav__toggle:checked ~ .nav__links { display: flex; }
+.nav__links a { display: block; padding: 0.5rem 0.75rem; border-radius: 0.5rem; color: #111827; text-decoration: none; }
+.nav__links a:hover { background: #f3f4f6; }
+@media (min-width: 48rem) {
+  .nav__burger { display: none; }
+  .nav__links { display: flex; flex-basis: auto; flex-direction: row; padding: 0; }
+}
+
+/* # Layout de dashboard / painel admin: sidebar, header, conteúdo e cards com CSS grid responsivo */
+/* Mobile first: uma coluna, e o número de LINHAS bate com o de áreas; de
+   48rem para cima, sidebar à esquerda. Cards num grid auto-fit com gap
+   (não margin). Zere a margem do body. */
+body { margin: 0; font-family: system-ui, sans-serif; color: #111827; }
+.painel { min-height: 100dvh; display: grid;
+  grid-template-areas: "header" "sidebar" "conteudo"; grid-template-rows: auto auto 1fr; }
+.painel > header { grid-area: header; padding: 1rem 1.5rem; background: #fff; border-bottom: 1px solid #e5e7eb; }
+.painel > aside { grid-area: sidebar; padding: 1rem; background: #0f172a; color: #e2e8f0; }
+.painel > aside a { display: block; padding: 0.5rem 0.75rem; border-radius: 0.5rem; color: inherit; text-decoration: none; }
+.painel > aside a:hover { background: rgb(255 255 255 / 0.08); }
+.painel > main { grid-area: conteudo; padding: 1.5rem; background: #f8fafc; }
+.cards { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 0.75rem; padding: 1.25rem; }
+@media (min-width: 48rem) {
+  .painel { grid-template-areas: "sidebar header" "sidebar conteudo";
+    grid-template-columns: 16rem 1fr; grid-template-rows: auto 1fr; }
+}
+
+/* # Landing page: seção hero com tipografia fluida (clamp) e planos de preço em cards responsivos */
+/* Hero: título com clamp() (rem + vw), texto com max-width em ch, botões
+   em flex-wrap. Preços: grid auto-fit (width fixo em flex sem wrap estoura
+   no celular); o destaque ganha borda, selo e botão com bom contraste. */
+body { margin: 0; font-family: system-ui, sans-serif; color: #111827; }
+.hero { min-height: 80svh; display: grid; place-content: center; gap: 1.5rem; padding: 2rem 1rem; text-align: center; }
+.hero h1 { font-size: clamp(2.25rem, 1.2rem + 4vw, 4rem); line-height: 1.1; max-width: 20ch; margin: 0 auto; }
+.hero p { font-size: clamp(1.05rem, 1rem + 0.5vw, 1.35rem); max-width: 55ch; margin: 0 auto; color: #6b7280; }
+.acoes { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; }
+.planos { display: grid; gap: 1.5rem; max-width: 64rem; margin-inline: auto; padding: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); align-items: start; }
+.plano { padding: 2rem; border: 1px solid #e5e7eb; border-radius: 1rem; background: #fff; }
+.plano--destaque { border: 2px solid #4f46e5; box-shadow: 0 12px 32px rgb(79 70 229 / 0.18); position: relative; }
+.plano--destaque::before { content: "Mais popular"; position: absolute; top: -0.75rem; left: 50%; translate: -50%;
+  padding: 0.2rem 0.75rem; border-radius: 999px; background: #4f46e5; color: #fff; font-size: 0.75rem; }

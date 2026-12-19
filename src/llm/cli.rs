@@ -20,7 +20,9 @@ pub fn run(flag: &str, question: &str) -> io::Result<()> {
     }
     if flag == "--consultar" {
         // só a busca de lições, sem a LLM: para ajustar títulos de skills/
-        let (material, sources) = super::knowledge::consult(question);
+        let scope = super::scope::of(question, &[]);
+        println!("[modo: {}; assuntos: {:?}]", if scope.task { "tarefa" } else { "pergunta" }, scope.domains);
+        let (material, sources) = super::knowledge::consult(question, &scope);
         for s in &sources {
             println!("[consultou: {s}]");
         }

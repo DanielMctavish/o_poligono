@@ -4,6 +4,8 @@
 //! Tudo em coordenadas normalizadas (0–1 da área interna), então o efeito
 //! sobrevive a trocas de etapa, zoom e redimensionamento no meio do voo.
 
+pub mod shapes;
+
 use rayon::prelude::*;
 
 use crate::canvas::Dims;
@@ -78,10 +80,9 @@ impl Morph {
         self.active() && self.dir > 0.0
     }
 
-    /// Desmancha o cubo da cena atual rumo ao texto. `grid` é a grade de
-    /// amostragem (largura, altura, passo): quanto mais fina, mais partículas.
-    pub fn start(sc: &Scene, pr: Proj, d: &Dims, grid: (usize, usize, usize), scheme: Scheme, text: &str) -> Self {
-        let srcs = sample_cube(sc, pr, grid, scheme);
+    /// Desmancha o que está na tela (`srcs`: o cubo ou a forma da atividade)
+    /// rumo ao texto. `grid` é a grade de amostragem (largura, altura, passo).
+    pub fn start(srcs: &[([f64; 2], [f64; 3])], d: &Dims, grid: (usize, usize, usize), scheme: Scheme, text: &str) -> Self {
         let (gw, gh, step) = grid;
         let spacing = [step as f64 / gw as f64, step as f64 / gh as f64];
         let (tgts, colors) = text_targets(d, spacing, scheme, text);
@@ -232,16 +233,21 @@ pub fn sample_cube(sc: &Scene, pr: Proj, (gw, gh, step): (usize, usize, usize), 
 
 /// Pontos que desenham o texto, centralizado e em várias linhas, e a cor de cada um.
 fn text_targets(d: &Dims, spacing: [f64; 2], scheme: Scheme, text: &str) -> (Vec<[f64; 2]>, Vec<[f64; 3]>) {
-    let (px, cols, rows) = font::layout(text, MAX_LINE);
+    text_in(d, spacing, scheme, font::layout(text, MAX_LINE), [0.07, 0.1, 0.86, 0.8])
+}
+
+/// Pontos de um texto já diagramado (`font::layout`), o maior possível dentro
+/// da caixa [x, y, largura, altura] (frações da área) e centralizado nela.
+fn text_in(d: &Dims, spacing: [f64; 2], scheme: Scheme, (px, cols, rows): (Vec<(f64, f64)>, f64, f64), [bx, by, bw, bh]: [f64; 4]) -> (Vec<[f64; 2]>, Vec<[f64; 3]>) {
     // proporção física da área (largura / altura), para os pixels da fonte saírem quadrados
     let aspect = (d.wi as f64 * d.cell_px.0) / (d.hi as f64 * d.cell_px.1).max(1.0);
-    let mut sx = 0.86 / cols;
+    let mut sx = bw / cols;
     let mut sy = sx * aspect;
-    if rows * sy > 0.8 {
-        sy = 0.8 / rows;
+    if rows * sy > bh {
+        sy = bh / rows;
         sx = sy / aspect;
     }
-    let (x0, y0) = ((1.0 - cols * sx) / 2.0, (1.0 - rows * sy) / 2.0);
+    let (x0, y0) = (bx + (bw - cols * sx) / 2.0, by + (bh - rows * sy) / 2.0);
     let kx = (sx / spacing[0]).round().max(1.0) as usize;
     let ky = (sy / spacing[1]).round().max(1.0) as usize;
 

@@ -1,0 +1,24 @@
+/* # Unidades CSS: rem, em, px, %, vh, vw, dvh, svh, ch — qual usar para fonte */
+/* px: fixo. rem: relativo à fonte do ELEMENTO RAIZ (html, padrão 16px).
+   em: relativo à fonte do PRÓPRIO elemento (em font-size, à do PAI), por
+   isso se acumula em aninhamentos (1.2em dentro de 1.2em = 1.44).
+   %: relativo ao pai (largura do pai, até em padding/margin vertical).
+   vw/vh: 1% da viewport. ch: largura do "0" (bom para max-width de texto).
+   Fonte: use rem (respeita o zoom/tamanho escolhido pelo usuário).
+   em: para padding de botão que acompanha a fonte dele.
+   Não mude html { font-size: 62.5% }: quebra a preferência do usuário. */
+html { font-size: 100%; }
+body { font-size: 1rem; line-height: 1.5; }
+.btn { font-size: 1.125rem; padding: 0.6em 1.2em; } /* padding segue a fonte */
+.texto { max-width: 65ch; }
+
+/* # Tela cheia no celular: 100vh errado, use 100dvh / 100svh (barra do navegador) */
+/* No celular, 100vh = altura com a barra do navegador recolhida, então o
+   conteúdo fica escondido atrás dela. Unidades novas (suporte geral):
+   svh = menor viewport (barra visível), lvh = maior, dvh = dinâmica (muda
+   quando a barra aparece/some). Use min-height (não height) e um fallback. */
+.tela-cheia {
+  min-height: 100vh;  /* fallback para navegador antigo */
+  min-height: 100dvh;
+}
+.hero { min-height: 100svh; } /* não "pula" quando a barra some */

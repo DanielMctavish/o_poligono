@@ -102,7 +102,7 @@ impl HdFrame {
             if i == 0 {
                 let _ = write!(
                     self.seq,
-                    "\x1b_Ga=T,f=100,t=d,i={id},p=1,c={cols},r={rows},C=1,q=2,m={more};{data}\x1b\\"
+                    "\x1b_Ga=T,f=100,t=d,i={id},p=1,c={cols},r={rows},C=1,z=-1073741825,q=2,m={more};{data}\x1b\\"
                 );
             } else {
                 let _ = write!(self.seq, "\x1b_Gm={more},q=2;{data}\x1b\\");

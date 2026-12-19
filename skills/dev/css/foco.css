@@ -1,0 +1,22 @@
+/* # Foco acessível: :focus-visible vs :focus, nunca outline: none sem substituto */
+/* :focus casa sempre que o elemento tem foco (clique, toque ou teclado).
+   :focus-visible casa só quando o navegador acha que o anel deve aparecer:
+   navegação por TECLADO (Tab) e campos de texto; ao clicar num botão com o
+   mouse ele não aparece. Então: tire o anel feio só onde não é visível e
+   dê um anel bonito no :focus-visible. Nunca outline: none sozinho. Use
+   outline (não border, que mexe no layout); outline-offset afasta o anel;
+   contraste mínimo 3:1 com o fundo. Inputs: destaque também no :focus.
+   Ao responder, mostre o CSS abaixo. */
+:focus-visible {
+  outline: 3px solid var(--cor-foco, #2563eb);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) { outline: none; }
+
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 4px rgb(37 99 235 / 0.2);
+}

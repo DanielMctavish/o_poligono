@@ -1,0 +1,32 @@
+/* # Media query mobile first: min-width, breakpoints, responsivo */
+/* Mobile first: o CSS fora de media query é o do CELULAR; depois cada
+   @media (min-width: ...) acrescenta o layout de telas maiores. Assim o
+   celular baixa só o básico e as regras não brigam. (desktop first usaria
+   max-width, que é o caminho inverso; não misture os dois.) Use poucos
+   breakpoints em rem (40rem ~ 640px, 64rem ~ 1024px) e a meta viewport no
+   HTML: <meta name="viewport" content="width=device-width, initial-scale=1">. */
+.layout { display: grid; gap: 1rem; padding: 1rem; }        /* celular */
+
+@media (min-width: 40rem) {                                   /* tablet */
+  .layout { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 64rem) {                                   /* desktop */
+  .layout { grid-template-columns: 250px 1fr 1fr; padding: 2rem; }
+}
+@media (hover: hover) { .card:hover { transform: translateY(-2px); } }
+
+/* # Container queries (@container, container-type) vs media queries */
+/* Suportadas em todos os navegadores modernos desde 2023 (Chrome 105,
+   Safari 16, Firefox 110). Media query olha a VIEWPORT; container query
+   olha o tamanho do CONTAINER do componente, então o mesmo card fica em
+   coluna numa sidebar estreita e em linha na área principal. Marque o pai
+   com container-type: inline-size (opcional: container-name). Unidade cqi =
+   1% da largura do container. O container não pode estilizar a si mesmo,
+   só os descendentes. */
+.card-wrap { container-type: inline-size; container-name: card; }
+
+.card { display: grid; gap: 1rem; }
+@container card (min-width: 30rem) {
+  .card { grid-template-columns: 10rem 1fr; }
+  .card__titulo { font-size: clamp(1rem, 4cqi, 1.5rem); }
+}

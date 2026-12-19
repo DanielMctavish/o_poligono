@@ -1,0 +1,31 @@
+/* # Especificidade CSS (specificity): id, classe, inline, !important, :is() e :where() */
+/* Quem ganha num conflito, em ordem:
+   1. !important (evite; só para utilitários/override de terceiros);
+   2. estilo inline (style="...");
+   3. especificidade, contada como (ids, classes/atributos/pseudo-classes, tags):
+      #menu = (1,0,0) vence .a.b.c.d = (0,4,0), que vence div p = (0,0,2);
+   4. empate: a regra que vem DEPOIS no CSS vence.
+   * e combinadores (>, +, ~, espaço) valem 0.
+   :is(a, b) pega a especificidade do argumento MAIS forte da lista.
+   :where(a, b) vale SEMPRE 0: ótimo para estilos base fáceis de sobrescrever.
+   :not() e :has() também contam pelo argumento mais forte. */
+#menu a { color: red; }          /* (1,0,1) */
+.nav .link { color: blue; }      /* (0,2,0): perde para o de cima */
+:is(#menu, .nav) a { color: green; }   /* (1,0,1): conta o #menu */
+:where(#menu, .nav) a { color: gray; } /* (0,0,1): qualquer .x a vence */
+
+/* # Cascade layers (@layer): camadas da cascata, ordem vence especificidade */
+/* @layer agrupa regras em camadas. Entre camadas, quem vence é a ORDEM em que
+   foram declaradas (a última vence), não a especificidade: um seletor fraco
+   em "componentes" ganha de um #id em "base". CSS fora de qualquer camada
+   vence todas as camadas. Use para domar reset, CSS de terceiros e
+   utilitários sem guerra de especificidade nem !important. */
+@layer reset, base, componentes, utilitarios; /* declara a ordem */
+
+@layer base {
+  #app button { background: gray; }
+}
+@layer componentes {
+  .btn { background: royalblue; } /* vence o #app button: camada posterior */
+}
+/* CSS de terceiros numa camada (no TOPO do arquivo): @import url("lib.css") layer(base); */

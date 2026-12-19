@@ -7,14 +7,16 @@ CONSULTA". Não é preciso recompilar: salvou o arquivo, já vale na próxima pe
 
 ## Pastas
 
-- `dev/rust/` — programação em Rust. Outras linguagens: `dev/<linguagem>/`.
+- `dev/rust/` — programação em Rust. Outras linguagens: `dev/<linguagem>/`
+  (`dev/css/`, `dev/node/`, `dev/react/`...).
 - `web/` — como pesquisar e acessar a internet com as ferramentas `buscar` e `abrir`.
 - `terminal/` — como usar a ferramenta `terminal` (comandos do macOS/zsh, encadear passos, ler saídas).
 
 ## Formato
 
-Arquivos `.rs` (também aceita `.md` e `.txt`). Cada lição começa numa linha
-de título:
+Arquivos `.rs`, `.js`, `.jsx`, `.ts`, `.tsx` (título `// # ...`, explicação em
+comentários `//`), `.css` (título `/* # ... */`, explicação em `/* */`), ou
+`.md`/`.txt` (título `# ...`). Cada lição começa numa linha de título:
 
 ```rust
 // # Título curto com as palavras que a pergunta usaria
@@ -46,3 +48,11 @@ Regras:
 
 No stderr aparecem as lições consultadas e as buscas feitas. Com
 `O_POLIGONO_DEBUG=1`, o resultado bruto de cada ferramenta também aparece.
+
+## Placar (`placar.json`)
+
+A força de cada área no mapa de skills ("me mostra suas skills"). Para cada
+pasta (`css`, `node`, `react`, `rust`, `web`...):
+`"teoria": [acertos, total de perguntas]`, `"pratica": [pontos, máximo]` e `"ramos": {"grid": [antes, depois, perguntas]}` (força de 0 a 1 de cada assunto antes e depois do treino)
+(cada tarefa prática vale 0, 1 ou 2). A força é a média das duas porcentagens.
+Área sem placar aparece com a ligação tracejada. Atualize depois de cada treino.

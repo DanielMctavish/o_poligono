@@ -173,10 +173,10 @@ pub fn glyph(c: char) -> (usize, Vec<(usize, usize)>) {
 }
 
 /// Maiúsculas (com acento) e quebra em linhas de até `max_chars` letras.
-fn wrap(text: &str, max_chars: usize) -> Vec<Vec<char>> {
+fn wrap(text: &str, max_chars: usize, upper: bool) -> Vec<Vec<char>> {
     let mut lines: Vec<Vec<char>> = vec![Vec::new()];
     for word in text.split_whitespace() {
-        let word: Vec<char> = word.chars().flat_map(char::to_uppercase).collect();
+        let word: Vec<char> = if upper { word.chars().flat_map(char::to_uppercase).collect() } else { word.chars().collect() };
         for piece in word.chunks(max_chars) {
             let line = lines.last_mut().expect("sempre há uma linha");
             if !line.is_empty() && line.len() + 1 + piece.len() > max_chars {
@@ -193,10 +193,16 @@ fn wrap(text: &str, max_chars: usize) -> Vec<Vec<char>> {
 }
 
 /// Pixels do texto em unidades da fonte, cada linha centralizada.
+/// Pixels do texto em unidades da fonte, cada linha centralizada, em maiúsculas.
 /// Devolve (pixels, largura total, altura total).
 pub fn layout(text: &str, max_chars: usize) -> (Vec<(f64, f64)>, f64, f64) {
+    layout_as(text, max_chars, true)
+}
+
+/// Como `layout`; `upper` false mantém maiúsculas e minúsculas (caminhos, comandos).
+pub fn layout_as(text: &str, max_chars: usize, upper: bool) -> (Vec<(f64, f64)>, f64, f64) {
     let lines: Vec<Vec<(usize, Vec<(usize, usize)>)>> =
-        wrap(text, max_chars).iter().map(|l| l.iter().map(|&c| glyph(c)).collect()).collect();
+        wrap(text, max_chars, upper).iter().map(|l| l.iter().map(|&c| glyph(c)).collect()).collect();
     let width_of = |l: &[(usize, Vec<(usize, usize)>)]| l.iter().map(|g| g.0 + 1).sum::<usize>().saturating_sub(1);
     let total_w = lines.iter().map(|l| width_of(l)).max().unwrap_or(0).max(1);
     let mut out = Vec::new();

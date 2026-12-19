@@ -1,0 +1,33 @@
+/* # prefers-reduced-motion: reduzir animações para quem pede (acessibilidade) */
+/* Usuários com enjoo/vestibular ativam "reduzir movimento" no sistema.
+   Respeite com @media (prefers-reduced-motion: reduce). Duas formas:
+   a) reset global abaixo (encurta tudo para quase zero, sem quebrar
+      eventos transitionend/animationend);
+   b) melhor: só ANIME dentro de (prefers-reduced-motion: no-preference).
+   Troque movimento por fade em vez de remover tudo; scroll-behavior:
+   smooth também deve sair. "all: none" não existe. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card { transition: transform 200ms ease; }
+  .card:hover { transform: translateY(-4px); }
+}
+
+/* # Animação com performance (60fps): transform e opacity, reflow, repaint, will-change */
+/* Custo de animar: width/height/top/left/margin/padding/font-size causam
+   LAYOUT (reflow) a cada quadro: caro. color/background-color/box-shadow
+   só causam PAINT (repintura, sem reflow): médio. transform e opacity
+   rodam no COMPOSITOR (GPU): baratos. Logo: mover com translate, crescer
+   com scale, sumir com opacity. will-change: transform só em elemento que
+   vai animar em breve e com moderação (cada um vira camada e gasta
+   memória); não ponha em tudo. Não use transition: all. */
+.gaveta { transform: translateX(-100%); transition: transform 250ms ease-out; }
+.gaveta.aberta { transform: translateX(0); }
+.toast { opacity: 0; transition: opacity 200ms, transform 200ms; transform: translateY(8px); }
+.toast.visivel { opacity: 1; transform: none; }

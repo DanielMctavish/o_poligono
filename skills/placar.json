@@ -1,0 +1,80 @@
+{
+ "css": {
+  "teoria": [52, 52], "pratica": [23, 24],
+  "ramos": {
+   "acessibilidade": [0.5, 1.0, 3],
+   "animacao": [0.67, 1.0, 3],
+   "base_moderna": [0.67, 1.0, 3],
+   "box": [0.33, 1.0, 3],
+   "cascata": [0.5, 1.0, 5],
+   "componentes": [0.5, 1.0, 1],
+   "foco": [0.5, 1.0, 2],
+   "geral": [0.75, 0.94, 8],
+   "grid": [0.75, 1.0, 2],
+   "imagens": [0.5, 1.0, 3],
+   "layout": [0.5, 1.0, 7],
+   "moderno": [0.5, 1.0, 2],
+   "organizacao": [0.75, 1.0, 2],
+   "performance": [0.5, 1.0, 1],
+   "responsivo": [0.25, 1.0, 2],
+   "seletores": [0.5, 1.0, 1],
+   "telas": [0.4, 1.0, 5],
+   "tema": [0.5, 1.0, 4],
+   "texto": [0.25, 1.0, 2],
+   "tipografia": [0.5, 1.0, 1],
+   "unidades": [0.0, 1.0, 2],
+   "zindex": [0.5, 1.0, 2]
+  }
+ },
+ "node": {
+  "teoria": [79, 80], "pratica": [16, 24],
+  "ramos": {
+   "api_crud": [1.0, 1.0, 2],
+   "arquivos": [0.17, 1.0, 3],
+   "async": [0.38, 1.0, 4],
+   "auth": [0.5, 1.0, 4],
+   "bancos": [0.5, 1.0, 4],
+   "bugs_comuns": [0.25, 0.5, 2],
+   "cli_csv": [0.5, 1.0, 1],
+   "cpu_workers": [0.5, 1.0, 3],
+   "debug_logs": [0.5, 1.0, 4],
+   "estatico_api": [0.0, 0.5, 1],
+   "event_loop": [0.5, 1.0, 3],
+   "express": [0.62, 1.0, 8],
+   "fetch": [0.3, 1.0, 5],
+   "geral": [0.89, 1.0, 9],
+   "http_puro": [0.33, 1.0, 3],
+   "modulos_esm": [0.14, 0.93, 7],
+   "npm_config": [0.5, 0.83, 6],
+   "processos": [0.12, 1.0, 4],
+   "projeto_workflow": [0.33, 0.83, 3],
+   "sqlite": [0.0, 1.0, 2],
+   "sqlite_api": [0.25, 0.75, 2],
+   "streams": [0.5, 1.0, 3],
+   "testes": [0.17, 0.83, 3],
+   "typescript": [0.5, 1.0, 4],
+   "upload": [0.0, 1.0, 2]
+  }
+ },
+ "react": {
+  "teoria": [48, 64], "pratica": [17, 36],
+  "ramos": {
+   "componentes": [0.38, 0.62, 4],
+   "editar_projeto": [0.25, 0.5, 4],
+   "efeitos": [0.43, 0.71, 7],
+   "estado": [0.65, 0.85, 10],
+   "ferramentas": [0.5, 0.75, 2],
+   "formularios": [0.0, 0.5, 1],
+   "geral": [0.89, 0.79, 14],
+   "hooks": [0.5, 0.75, 6],
+   "listas": [0.3, 0.8, 5],
+   "performance": [0.6, 1.0, 5],
+   "react19": [0.25, 1.0, 6],
+   "rotas": [0.5, 1.0, 1],
+   "sem_efeito": [0.5, 1.0, 5],
+   "testes": [0.38, 0.38, 4],
+   "tipos": [1.0, 0.0, 1],
+   "vite": [0.1, 0.7, 5]
+  }
+ }
+}

@@ -18,110 +18,82 @@ const MAX_TOOLS: usize = 3;
 /// Voltas com ferramentas por pergunta (o terminal pode precisar de vários passos).
 const MAX_STEPS: usize = 12;
 
+/// Nome que marca uma chamada cortada no limite de tamanho (nada é executado).
+const CUT: &str = "chamada_cortada";
+
 /// Uma chamada de ferramenta: (id, nome, argumentos em JSON).
 type Call = (String, String, String);
 
-/// As ferramentas, no formato de funções da API (o Qwen3 foi treinado nisso).
-fn tools(web: bool, term: bool) -> Value {
-    let mut all = Vec::new();
-    if web {
-        all.extend(web_tools().as_array().cloned().unwrap_or_default());
-    }
-    if term {
-        all.push(json!({ "type": "function", "function": {
-            "name": "terminal",
-            "description": "Executa um comando no terminal do sistema do usuário (macOS, zsh) e devolve a saída, \
-                os erros e o código de saída. O usuário aprova cada comando antes. `cd` vale para os comandos \
-                seguintes. Não use programas interativos (vim, top, less) nem que nunca terminam; limite de 60 s.",
-            "parameters": { "type": "object", "required": ["comando"],
-                "properties": { "comando": { "type": "string", "description": "a linha de comando, ex.: ls -la ~/Desktop" } } } } }));
-        all.push(json!({ "type": "function", "function": {
-            "name": "escrever_arquivo",
-            "description": "Cria (ou substitui) um arquivo de texto com o conteúdo exato dado, criando as pastas que \
-                faltarem. Use para escrever código e projetos: um arquivo por chamada, conteúdo completo. \
-                Caminho absoluto, com ~ (ex.: ~/Desktop/servidor/index.js) ou relativo à pasta atual do terminal.",
-            "parameters": { "type": "object", "required": ["caminho", "conteudo"],
-                "properties": {
-                    "caminho": { "type": "string", "description": "onde salvar, ex.: ~/Desktop/servidor/package.json" },
-                    "conteudo": { "type": "string", "description": "o texto completo do arquivo" } } } } }));
-        if browser::enabled() {
-            all.push(json!({ "type": "function", "function": {
-                "name": "mostrar_navegador",
-                "description": "Mostra (true) ou esconde (false) a janela do navegador, que normalmente roda escondido. \
-                    Use só quando o usuário pedir para ver o navegador, ou para ele resolver uma verificação do Google.",
-                "parameters": { "type": "object", "required": ["mostrar"],
-                    "properties": { "mostrar": { "type": "boolean" } } } } }));
-            all.push(json!({ "type": "function", "function": {
-                "name": "clicar",
-                "description": "Clica, na página aberta no navegador, no link ou botão com esse texto visível.",
-                "parameters": { "type": "object", "required": ["texto"],
-                    "properties": { "texto": { "type": "string", "description": "o texto do link ou botão, ex.: Próxima página" } } } } }));
-            all.push(json!({ "type": "function", "function": {
-                "name": "digitar",
-                "description": "Digita num campo da página aberta no navegador (achado pelo rótulo ou placeholder) e, \
-                    se enviar for true, aperta Enter.",
-                "parameters": { "type": "object", "required": ["campo", "texto"],
-                    "properties": {
-                        "campo": { "type": "string", "description": "rótulo ou placeholder do campo, ex.: Pesquisar" },
-                        "texto": { "type": "string" },
-                        "enviar": { "type": "boolean" } } } } }));
-        }
-    }
-    Value::Array(all)
-}
-
-fn web_tools() -> Value {
-    json!([
-        { "type": "function", "function": {
-            "name": "buscar",
-            "description": "Busca na internet e devolve os resultados e os trechos mais relevantes das páginas. Use poucas palavras-chave, em inglês para tecnologia (ex.: rust latest version). \
-                Aceita operadores: \"frase exata\", -excluir, A OR B, site:dominio.com, intitle:palavra.",
-            "parameters": { "type": "object", "required": ["consulta"],
-                "properties": { "consulta": { "type": "string", "description": "poucas palavras-chave, com operadores se ajudar" } } } } },
-        { "type": "function", "function": {
-            "name": "abrir",
-            "description": "Abre uma página da internet pelo endereço e devolve o texto dela mais ligado à pergunta.",
-            "parameters": { "type": "object", "required": ["url"],
-                "properties": { "url": { "type": "string", "description": "endereço completo, com https://" } } } } }
-    ])
-}
-
 /// Responde `question` (já em `msgs`), usando a web quando o modelo pedir.
-pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot) -> Result<(), String> {
+pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> Result<(), String> {
     let web = prompt::web_enabled();
-    let term = shell::mode() != shell::Mode::Off;
+    let term = task && shell::mode() != shell::Mode::Off;
     let steps = if term { MAX_STEPS } else { MAX_TOOLS };
     let mut searches = 0;
     let base = msgs.first().and_then(|m| m["content"].as_str()).unwrap_or("").to_string();
     let mut written: Vec<String> = Vec::new(); // arquivos que já saíram do histórico
     let mut saves: std::collections::HashMap<String, usize> = Default::default(); // gravações por caminho
     let mut refused = 0; // regravações recusadas: com 2, as ferramentas saem
+    let mut nudged = false; // já pediu de novo depois de uma volta vazia
+    let started = std::time::SystemTime::now(); // arquivos mudados depois disto são desta tarefa (npm create incluso)
+    let (mut last_bad, mut warned, mut promised, mut acted) = (false, false, false, false); // falhou / avisou / prometeu sem fazer
     for step in 0..=steps {
         let offer = step < steps && (term || searches < MAX_TOOLS) && refused < 2;
-        let tools = tools(web && searches < MAX_TOOLS, term);
+        let tools = super::catalog::tools(web && searches < MAX_TOOLS, term);
         let Some((id, name, args)) = turn(&msgs, slot, offer.then_some(tools))? else {
-            // terminou sem escrever nada (acontece depois de ferramentas): mais uma volta, sem elas
-            let empty = slot.lock().map_or(false, |s| s.raw.trim().is_empty());
-            if empty && step > 0 {
-                msgs.push(json!({ "role": "user", "content": format!("Responda agora, em texto, com o que você já tem: {question}") }));
+            // terminou sem nada visível (vazio, ou um <think> que nunca fechou): pede de novo, uma vez
+            let empty = slot.lock().map_or(false, |s| super::clean(&s.raw).trim().is_empty());
+            if empty && !nudged {
+                nudged = true;
+                slot.lock().map_err(|_| "A LLM falhou")?.raw.clear();
+                if step == 0 {
+                    msgs.push(json!({ "role": "user", "content": format!("Sua resposta veio vazia. Faça o que foi pedido: {question} /no_think") }));
+                    continue;
+                }
+                msgs.push(json!({ "role": "user", "content": format!("Responda agora, em texto, com o que você já tem: {question} /no_think") }));
                 turn(&msgs, slot, None)?;
+            } else if last_bad && !warned && term && !empty {
+                warned = true; // ia dizer "pronto" logo depois de uma falha: uma chance de refazer ou de admitir
+                super::nudge::retry(&mut msgs, slot, super::nudge::FAILED)?;
+                continue;
+            } else if let Some(w) = (offer && term && !promised).then(|| slot.lock().ok().and_then(|s| super::nudge::why(&super::clean(&s.raw), acted))).flatten() {
+                promised = true; // "vou abrir..." sem abrir, ou passos para o usuário fazer: uma chance de ele mesmo fazer
+                super::nudge::retry(&mut msgs, slot, w)?;
+                continue;
             }
             return Ok(());
         };
         let v: Value = serde_json::from_str(&args).unwrap_or(Value::Null);
-        let result = if name == "terminal" {
+        if name == CUT {
+            refused += 1; // dois cortes seguidos: as ferramentas saem e ele responde em texto
+        }
+        let result = if name == CUT {
+            "SUA CHAMADA FOI CORTADA no limite de tamanho e NADA foi feito. Divida em partes menores: um arquivo \
+             mais curto, ou crie o essencial e complete depois com editar_arquivo.".to_string()
+        } else if name == "terminal" {
             shell::run(v["comando"].as_str().unwrap_or(""), slot)
         } else if name == "escrever_arquivo" {
             let path = v["caminho"].as_str().unwrap_or("").trim().to_string();
             let n = saves.entry(path.clone()).or_default();
             *n += 1;
-            if *n > 2 {
+            let full = files::resolve(&path);
+            let meta = std::fs::metadata(&full).ok().filter(|m| m.is_file() && m.len() > 0);
+            let before = meta.and_then(|m| m.modified().ok()).is_some_and(|t| t < started);
+            if before {
+                *n -= 1;
+                format!("NÃO GRAVADO: {path} já existia antes desta tarefa. Não reescreva arquivos existentes: leia com \
+                         ler_arquivo e mude só o trecho necessário com editar_arquivo.")
+            } else if *n > 2 {
                 refused += 1;
                 format!("NÃO GRAVADO: você já gravou {path} {} vezes nesta tarefa. Pare de regravar: os arquivos estão \
                          prontos. Responda agora ao usuário, em texto, com o que foi criado e como executar.", *n - 1)
             } else {
                 files::write(&path, v["conteudo"].as_str().unwrap_or(""), slot)
             }
+        } else if let Some(r) = super::project::call(&name, &v, slot).or_else(|| super::servers::call(&name, &v, slot)) {
+            r
+        } else if name == "apagar" {
+            files::trash(v["caminho"].as_str().unwrap_or(""), slot)
         } else if name == "mostrar_navegador" {
             let on = v["mostrar"] != false;
             super::note(slot, if on { "mostrando o navegador".into() } else { "escondendo o navegador".into() });
@@ -134,6 +106,19 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot) -> Result<(), S
             searches += 1;
             web::run(&name, &args, question, slot)
         };
+        let result = if (name == "escrever_arquivo" || name == "editar_arquivo") && !result.starts_with("N") {
+            let full = files::resolve(v["caminho"].as_str().unwrap_or("").trim());
+            result + &super::jsx::check(&full) + &super::jsx::build(&full) + &super::style::check(&full)
+        } else {
+            result
+        };
+        last_bad = name == CUT || super::nudge::bad(&name, &result);
+        acted |= super::nudge::acted(&name, &result);
+        if result.starts_with("NÃO ") || name == CUT {
+            // a recusa aparece para quem acompanha (no CLI, no stderr), não só para o modelo
+            let why: String = result.chars().take(90).collect();
+            super::note(slot, format!("falhou: {why}"));
+        }
         let call = json!({ "id": id, "type": "function", "function": { "name": name, "arguments": args } });
         msgs.push(json!({ "role": "assistant", "content": "", "tool_calls": [call] }));
         msgs.push(json!({ "role": "tool", "tool_call_id": id, "content": result }));
@@ -178,7 +163,8 @@ fn lighten(msgs: &mut Vec<Value>, base: &str, written: &mut Vec<String>) {
             written.join("\n")
         ));
     }
-    let runs: Vec<usize> = (0..msgs.len()).filter(|&i| called(&msgs[i]).as_deref() == Some("terminal")).collect();
+    let reads = ["terminal", "ler_arquivo", "procurar", "estrutura"];
+    let runs: Vec<usize> = (0..msgs.len()).filter(|&i| called(&msgs[i]).is_some_and(|n| reads.contains(&n.as_str()))).collect();
     for &i in runs.iter().rev().skip(1) {
         if let Some(text) = msgs.get(i + 1).and_then(|m| m["content"].as_str()).map(str::to_string) {
             msgs[i + 1]["content"] = Value::String(files::shrink(&text, 900));
@@ -189,8 +175,10 @@ fn lighten(msgs: &mut Vec<Value>, base: &str, written: &mut Vec<String>) {
 /// Uma volta com o modelo: publica o texto e devolve a chamada, se houver
 /// (aí o texto dessa volta, como "vou pesquisar", sai da tela).
 fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call>, String> {
+    let offered = tools.is_some();
     let chars: usize = msgs.iter().map(|m| m.to_string().len()).sum();
-    let max = prompt::CTX.saturating_sub(chars / prompt::CHARS_PER_TOKEN + 96).clamp(256, MAX_TOKENS);
+    // código e JSON gastam mais tokens por letra: a conta da saída é conservadora (2,5 letras/token)
+    let max = prompt::CTX.saturating_sub(chars * 2 / 5 + 160).clamp(256, MAX_TOKENS);
     if std::env::var_os("O_POLIGONO_DEBUG").is_some() {
         eprintln!("[histórico: {} mensagens, ~{} tokens; saída até {max}]", msgs.len(), chars / prompt::CHARS_PER_TOKEN);
     }
@@ -212,9 +200,16 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call
         !st.cancel // fechar a conexão faz o servidor parar de gerar
     })?;
     if events.name.is_empty() {
-        return Ok(None);
+        // às vezes a chamada sai como texto (<tool_call>{...}</tool_call>): vira chamada de verdade
+        let raw = slot.lock().map_err(|_| "A LLM falhou")?.raw[start..].to_string();
+        let Some((name, args)) = as_text(&raw).filter(|_| offered) else { return Ok(None) };
+        (events.name, events.args) = (name, args);
     }
     slot.lock().map_err(|_| "A LLM falhou")?.raw.truncate(start);
+    if events.reason == "length" {
+        // a chamada foi cortada no limite de tamanho: não executa nada pela metade
+        return Ok(Some((events.id, CUT.into(), "{}".into())));
+    }
     Ok(Some((events.id, events.name, events.args)))
 }
 
@@ -285,6 +280,7 @@ fn stream(body: &str, events: &mut Events, mut f: impl FnMut(&str) -> bool) -> R
 struct Events {
     pending: Vec<u8>,
     finished: bool,
+    reason: String, // finish_reason: "length" = cortado no limite
     id: String,
     name: String,
     args: String,
@@ -304,6 +300,9 @@ impl Events {
                 continue;
             }
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
+                if let Some(r) = v["choices"][0]["finish_reason"].as_str() {
+                    self.reason = r.to_string();
+                }
                 let delta = &v["choices"][0]["delta"];
                 if let Some(t) = delta["content"].as_str() {
                     out.push_str(t);
@@ -319,4 +318,17 @@ impl Events {
         }
         out
     }
+}
+
+/// Uma chamada de ferramenta escrita como texto: `<tool_call>{"name":…,"arguments":{…}}</tool_call>`.
+fn as_text(raw: &str) -> Option<(String, String)> {
+    let body = raw.split_once("<tool_call>")?.1;
+    let body = body.split_once("</tool_call>").map_or(body, |b| b.0);
+    let v: Value = serde_json::from_str(body.trim()).ok()?;
+    let name = v["name"].as_str().filter(|n| !n.is_empty())?.to_string();
+    let args = match &v["arguments"] {
+        Value::String(s) => s.clone(),
+        a => a.to_string(),
+    };
+    Some((name, args))
 }

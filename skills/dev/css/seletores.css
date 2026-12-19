@@ -1,0 +1,29 @@
+/* # Seletor :has() (seletor pai, parent selector) com exemplos úteis */
+/* :has() seleciona o elemento que CONTÉM (ou é seguido por) algo. Suporte
+   geral desde dez/2023. Atenção ao espaço: "nav:has(a.ativo)" é o próprio
+   nav; "nav :has(a.ativo)" (com espaço) é qualquer DESCENDENTE do nav que
+   contenha o link: outra coisa. Especificidade = a do argumento mais forte. */
+.card:has(img) { padding-top: 0; }                /* card que tem imagem */
+.campo:has(input:invalid:not(:placeholder-shown)) label { color: #dc2626; }
+.campo:has(input:focus-visible) { outline: 2px solid #2563eb; }
+form:has(input:invalid) button[type="submit"] { opacity: 0.6; }
+li:has(+ li.ativo) { opacity: 0.8; }               /* irmão anterior */
+body:has(dialog[open]) { overflow: hidden; }       /* trava o scroll com modal */
+
+/* # CSS nesting nativo (aninhamento sem Sass) com & */
+/* Suportado em todos os navegadores modernos (Baseline dez/2023: Chrome
+   120, Safari 17.2, Firefox 117); não precisa de Sass nem PostCSS para eles.
+   & é o seletor pai: "&:hover", "&.ativo", "& + &". Seletor que começa com
+   letra (tag) também funciona. Diferença do Sass: não concatena nomes
+   ("&__titulo" NÃO vira .card__titulo). Media queries podem ir dentro.
+   Não aninhe mais que 2-3 níveis. */
+.card {
+  padding: 1rem;
+
+  & h2 { margin-block: 0 0.5rem; }
+  &:hover { box-shadow: 0 4px 12px rgb(0 0 0 / 0.1); }
+  &.card--destaque { border-color: #2563eb; }
+  .grid & { height: 100%; }  /* .grid .card */
+
+  @media (min-width: 40rem) { padding: 1.5rem; }
+}

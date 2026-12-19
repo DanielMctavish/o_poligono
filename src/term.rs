@@ -1,5 +1,7 @@
 //! Terminal: modo raw, moldura, barra de status e restauração ao sair.
 
+mod panel;
+
 use std::fmt::Write as _;
 use std::io::{self, Write};
 
@@ -73,6 +75,7 @@ pub fn compose(st: &State, b: &Buffers, threads: usize, out: &mut String) {
             let _ = write!(out, "\x1b[{};{}H\x1b[1;38;2;{r};{g};{bl}m{text}\x1b[0m", row + 2, col + 2);
         }
     }
+    panel::draw(st, d, out); // o terminal do Polígono, ao vivo, por cima da parte de baixo
     let _ = write!(out, "\x1b[{};1H└", d.hi + 2);
     push_repeat(out, '─', d.wi);
     out.push('┘');
@@ -96,7 +99,7 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         return push_padded(out, &line, d.cols);
     }
     if let Some(ch) = st.chart.as_ref().filter(|c| c.showing()) {
-        let line = format!(" gráfico: {} │ arrasta gira · scroll zoom · enter pergunta · esc volta ao cubo · q sai", ch.title);
+        let line = format!(" gráfico: {} │ enter pergunta · esc volta ao cubo · q sai", ch.title);
         return push_padded(out, &line, d.cols);
     }
     if let Some(s) = &st.sand {
@@ -104,7 +107,7 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         let now = if !s.finished() { "escrevendo em areia…" } else { "pronto" };
         let esc = if st.llm.busy() { "esc interrompe" } else { "esc volta ao cubo" };
         let line = format!(
-            " {} palavras · linhas {a}–{z} de {n} · {now} │ ↑↓ PgUp PgDn Home End scroll rolam · enter pergunta · {esc} · q sai",
+            " {} palavras · linhas {a}–{z} de {n} · {now} │ enter pergunta · {esc} · q sai",
             s.words()
         );
         return push_padded(out, &line, d.cols);
@@ -119,7 +122,7 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         None => bevel,
     };
     let status = format!(
-        " {}/{} {}{}{} │ {:.1} ms · {} │ 1-{} etapas · arrasta · scroll · espaço pausa · c cor · b chanfro · enter pergunta · esc volta · n nova conversa · +/- zoom · m threads · q sai",
+        " {}/{} {}{}{} │ {:.1} ms · {} │ enter pergunta · q sai",
         st.stage,
         STAGES.len(),
         STAGES[st.stage - 1],
@@ -127,7 +130,6 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         bevel,
         st.ms,
         mode,
-        STAGES.len(),
     );
     push_padded(out, &status, d.cols);
 }

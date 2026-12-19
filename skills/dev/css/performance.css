@@ -1,0 +1,14 @@
+/* # contain e content-visibility: performance de renderização em listas longas */
+/* contain: layout paint (ou contain: content) avisa que nada dentro do
+   elemento afeta o resto da página: o navegador recalcula só ali.
+   content-visibility: auto PULA o layout e a pintura de seções fora da
+   tela até chegarem perto (ótimo para listas/feeds/páginas longas). Junto,
+   use contain-intrinsic-size com uma altura estimada (auto lembra a real),
+   senão a barra de rolagem pula. Não use em conteúdo acima da dobra. A
+   busca do navegador (Ctrl+F) e leitores de tela continuam funcionando. */
+.widget { contain: content; }
+
+.secao-longa {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}

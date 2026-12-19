@@ -1,0 +1,36 @@
+/* # Imagem sem distorcer: object-fit cover/contain, aspect-ratio, img responsiva */
+/* Imagem com width e height fixos estica. object-fit diz como ela preenche
+   a caixa: cover = preenche e corta as sobras (thumbnails, cards);
+   contain = cabe inteira, pode sobrar faixa (logos). object-position
+   escolhe o ponto focal. aspect-ratio dá a proporção sem height fixo.
+   Para imagem de fundo (background-image) o equivalente é background-size. */
+img { max-width: 100%; height: auto; display: block; } /* reset útil */
+
+.card__img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center top;
+}
+.logo { width: 120px; height: 60px; object-fit: contain; }
+.banner { background: url(capa.jpg) center / cover no-repeat; }
+
+/* # Overlay escuro sobre imagem de fundo (gradient, ::before, inset) */
+/* Jeito mais simples: empilhar um gradiente semitransparente sobre a imagem
+   no próprio background. Alternativa: ::before com position absolute e
+   inset: 0 (o pai precisa de position: relative e isolation para o texto
+   ficar por cima). Isso também garante contraste do texto. */
+.hero {
+  background:
+    linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.55)),
+    url(hero.jpg) center / cover no-repeat;
+  color: #fff;
+}
+.foto { position: relative; isolation: isolate; }
+.foto::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.5);
+  z-index: -1;
+}

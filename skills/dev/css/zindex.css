@@ -1,0 +1,19 @@
+/* # z-index não funciona: stacking context (contexto de empilhamento) */
+/* Causas, em ordem de frequência:
+   1. o elemento não é posicionado (static) nem filho de flex/grid: z-index
+      é ignorado. Ponha position: relative.
+   2. ele está DENTRO de um stacking context de um ancestral: z-index só
+      compete com os irmãos dentro do mesmo contexto. Um filho com z-index
+      9999 dentro de um pai com z-index 1 nunca passa por cima de um vizinho
+      do pai com z-index 2.
+   O que cria stacking context: position relative/absolute COM z-index
+   diferente de auto; position fixed/sticky; filho de flex/grid com z-index;
+   opacity < 1; transform, filter, backdrop-filter, perspective, clip-path,
+   mask; mix-blend-mode; isolation: isolate; will-change dessas; contain:
+   paint; container-type. O html é o contexto raiz.
+   Solução: suba o z-index no ANCESTRAL que compete, ou leve o elemento
+   (modal, dropdown) para fora (perto do body), ou use <dialog>/popover,
+   que vão para a top layer acima de tudo. Use uma escala fixa de z-index. */
+:root { --z-dropdown: 10; --z-header: 20; --z-modal: 100; --z-toast: 200; }
+.card { position: relative; z-index: 1; }
+.componente { isolation: isolate; } /* contexto próprio sem mudar posição */

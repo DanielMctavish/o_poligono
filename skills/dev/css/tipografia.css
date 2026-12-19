@@ -1,0 +1,24 @@
+/* # Tipografia fluida com clamp(): font-size responsivo sem media query */
+/* clamp(MÍNIMO, IDEAL, MÁXIMO): o valor ideal usa vw/cqi para crescer com
+   a tela e é travado entre mínimo e máximo. Misture rem + vw no ideal
+   (1rem + 2vw) para o zoom do navegador continuar funcionando (só vw não
+   aumenta com zoom: falha de acessibilidade). Serve também para padding,
+   gap e width. */
+h1 { font-size: clamp(2rem, 1.2rem + 3.5vw, 3.75rem); line-height: 1.1; }
+h2 { font-size: clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem); line-height: 1.2; }
+p  { font-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem); }
+.secao { padding-block: clamp(3rem, 8vw, 6rem); }
+.container { width: min(100% - 2rem, 72rem); margin-inline: auto; }
+
+/* # Fonte do sistema (system font stack) e pilha de fontes font-family */
+/* A pilha vai da mais desejada à genérica, e a família GENÉRICA vem
+   SEMPRE por ÚLTIMO (nada depois de sans-serif é usado). system-ui pega a
+   fonte nativa (San Francisco no Mac, Segoe UI no Windows, Roboto no
+   Android). Nomes com espaço entre aspas. Para código, ui-monospace. */
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* Google Fonts: <link> no HTML com display=swap; depois: font-family: "Inter", system-ui, sans-serif; */

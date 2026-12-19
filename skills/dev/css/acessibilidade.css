@@ -1,0 +1,46 @@
+/* # Esconder visualmente mas manter para leitor de tela (visually hidden, sr-only) */
+/* display: none e visibility: hidden escondem também do leitor de tela, e
+   aria-hidden="true" também. Para texto que só o leitor deve ler (rótulo de
+   botão só com ícone, "pular para o conteúdo"), use a classe abaixo. O
+   .skip-link aparece de volta ao receber Tab. Ao responder, mostre este
+   CSS completo (é um padrão para copiar, o projeto não tem a classe). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.skip-link:not(:focus) { /* mesmo padrão, mas aparece ao receber Tab */
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+
+/* # Checkbox e radio customizado acessível: accent-color, appearance none */
+/* Dois jeitos, use UM deles (não misture):
+   A) só mudar a cor: accent-color no checkbox nativo.
+   B) visual todo próprio: a classe .check vai NO PRÓPRIO <input
+      type="checkbox" class="check">, com appearance: none; ele continua
+      focável, clicável e lido pelo leitor de tela. Desenhe com :checked e
+      ::before. NÃO esconda o input (display: none, opacity: 0) nem crie um
+      span falso. Sempre com <label>. Mostre o CSS completo na resposta. */
+.simples { accent-color: #2563eb; width: 1.1rem; height: 1.1rem; } /* A */
+
+.check {
+  appearance: none;
+  width: 1.25rem; height: 1.25rem;
+  border: 2px solid #6b7280; border-radius: 0.35rem;
+  display: inline-grid; place-content: center;
+  cursor: pointer;
+}
+.check::before {
+  content: ""; width: 0.65rem; height: 0.65rem;
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%);
+  background: #fff; transform: scale(0); transition: transform 120ms;
+}
+.check:checked { background: #2563eb; border-color: #2563eb; }
+.check:checked::before { transform: scale(1); }
+.check:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }

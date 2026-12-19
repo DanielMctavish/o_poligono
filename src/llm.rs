@@ -9,10 +9,18 @@
 //! para testar sem a tela).
 
 mod browser;
+mod catalog;
+pub mod console;
+mod jsx;
+mod nudge;
+mod style;
+mod scope;
 mod cli;
 mod knowledge;
 mod net;
+mod project;
 mod prompt;
+mod servers;
 mod files;
 mod shell;
 mod text;
@@ -39,6 +47,7 @@ struct Stream {
     ask: Option<String>, // comando de terminal esperando a aprovação do usuário
     answer: Option<bool>, // a aprovação (Enter) ou recusa (Esc)
     trust: bool,          // "a": aprova tudo até o fim desta resposta
+    console: Option<console::Console>, // o comando rodando agora (ou o último), para o painel
 }
 type Slot = Arc<Mutex<Stream>>;
 
@@ -63,17 +72,32 @@ pub struct Llm {
     pub text: String,              // resposta (limpa) até agora
     pub notes: Vec<String>,        // passos da resposta em andamento
     seen: usize,
+    asked: Option<std::time::Instant>, // quando a pergunta em andamento foi feita
 }
 
 impl Drop for Llm {
     /// Ao sair: o navegador escondido não fica rodando esquecido.
     fn drop(&mut self) {
         browser::shutdown();
+        servers::stop(""); // e os servidores que ele subiu também param
     }
 }
 
 impl Llm {
     /// Há uma pergunta sendo respondida?
+    /// Vale mostrar o processador "pensando"? Só para o que é pesado: uma tarefa,
+    /// uma pergunta técnica (consultou lições) ou uma resposta que está demorando.
+    /// Num "oi", o cubo vai direto para a resposta.
+    pub fn deep(&self) -> bool {
+        let has = |p: &str| self.notes.iter().any(|n| n.starts_with(p));
+        has("modo: tarefa") || has("consultou:") || self.asked.is_some_and(|t| t.elapsed().as_secs_f64() > 4.0)
+    }
+
+    /// O painel do terminal: o comando em andamento ou o último desta resposta.
+    pub fn console(&self) -> Option<console::Console> {
+        self.slot.as_ref()?.lock().ok()?.console.clone()
+    }
+
     pub fn busy(&self) -> bool {
         self.slot.is_some()
     }
@@ -127,12 +151,14 @@ impl Llm {
         self.text.clear();
         self.notes.clear();
         self.seen = 0;
+        self.asked = Some(std::time::Instant::now());
         thread::spawn(move || {
-            let (messages, sources) = prompt::build(&history, &question);
+            let (messages, sources, task) = prompt::build(&history, &question);
             for s in sources {
                 note(&slot, format!("consultou: {s}"));
             }
-            let result = net::answer(messages, &question, &slot);
+            note(&slot, if task { "modo: tarefa".into() } else { "modo: pergunta (sem ferramentas do terminal)".into() });
+            let result = net::answer(messages, &question, &slot, task);
             if let Ok(mut s) = slot.lock() {
                 s.err = result.err();
                 s.done = true;
@@ -178,6 +204,31 @@ impl Llm {
     }
 }
 
+/// "Me mostra suas skills": o mapa sai na hora, sem a LLM.
+pub fn wants_skills(q: &str) -> bool {
+    let q = text::normalize(q);
+    let what = ["skill", "habilidade", "treinamento", "conhecimentos"].iter().any(|w| q.contains(w));
+    let show = ["mostr", "quais", "exib", "ver ", "veja", "lista", "apresent"].iter().any(|w| q.contains(w));
+    what && show && q.split_whitespace().count() <= 10
+}
+
+/// As áreas de skills/ com nome bonito, lições e força medida.
+pub fn skills() -> Vec<crate::morph::shapes::Skill> {
+    knowledge::inventory().into_iter().map(|a| {
+        let name = match a.name.as_str() {
+            "css" => "CSS".to_string(),
+            "node" => "Node.js".to_string(),
+            "web" => "Pesquisa".to_string(),
+            a => a.chars().next().map_or(String::new(), |c| c.to_uppercase().chain(a.chars().skip(1)).collect()),
+        };
+        let lessons = a.branches.iter().map(|b| b.1).sum();
+        let branches = a.branches.into_iter()
+            .map(|(n, lessons, score)| crate::morph::shapes::Branch { name: n.replace('_', " "), lessons, score })
+            .collect();
+        crate::morph::shapes::Skill { name, lessons, strength: a.strength, branches }
+    }).collect()
+}
+
 /// O texto depois do "pensamento" do Qwen3 (vazio enquanto ele pensa).
 fn strip_think(text: &str) -> &str {
     match (text.find("<think>"), text.find("</think>")) {
@@ -188,7 +239,8 @@ fn strip_think(text: &str) -> &str {
 }
 
 /// Uma linha de texto corrido sem o markdown: títulos (`## `), negrito
-/// (`**`/`__`), crases e marcadores `* `. Preserva `*x`, `#[derive]` e afins.
+/// (`**`), crases e marcadores `* `. Preserva `*x`, `__dirname`, BEM (`bloco__elemento`),
+/// `#[derive]` e afins.
 fn prose(line: &str) -> String {
     let t = line.trim_start();
     let hashes = t.len() - t.trim_start_matches('#').len();
@@ -197,7 +249,7 @@ fn prose(line: &str) -> String {
         Some(rest) => format!("- {rest}"),
         None => t.to_string(),
     };
-    t.replace("**", "").replace("__", "").chars().filter(|c| !matches!(c, '`' | '“' | '”')).collect()
+    t.replace("**", "").chars().filter(|c| !matches!(c, '`' | '“' | '”')).collect()
 }
 
 /// Tira o pensamento e o markdown do texto corrido; os blocos de código
@@ -206,6 +258,8 @@ fn clean(text: &str) -> String {
     let mut out = String::new();
     let mut code = false;
     let text = strip_think(text);
+    // uma chamada de ferramenta escrita como texto nunca aparece para o usuário
+    let text = text.split_once("<tool_call>").map_or(text, |(before, _)| before);
     // uma cerca ainda chegando ("`", "``") não vira texto: espera completar
     let open = text.rsplit('\n').next().map(str::trim_start).unwrap_or("");
     let text = if !open.is_empty() && open.len() < 3 && "```".starts_with(open) { &text[..text.len() - open.len()] } else { text };

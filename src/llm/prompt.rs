@@ -12,7 +12,7 @@ pedirem um texto longo (redação, história, artigo, explicação detalhada), e
 completo no tamanho pedido, em parágrafos separados por linha em branco, sem encurtar e sem \
 parar antes do fim. Perguntas técnicas (programação, Rust, computação, internet) merecem \
 resposta completa e correta, do tamanho necessário: explique em texto corrido e mostre o código \
-em blocos ```rust (ou a linguagem certa), com recuo de 4 espaços por nível e linhas de até 80 \
+em blocos de código marcados com a linguagem do código (```js, ```css, ```rust...), com recuo de 4 espaços por nível e linhas de até 80 \
 colunas; fora dos blocos de código não use markdown (nada de **, # ou listas com *). \
 Quando pedirem um gráfico, responda SOMENTE com um JSON neste formato, sem nenhum texto antes \
 ou depois: {\"grafico\":{\"titulo\":\"Produção por colaborador\",\"unidade\":\"R$\",\
@@ -38,20 +38,35 @@ com o que você lembra (sua memória está desatualizada e mistura fatos); um da
 nos resultados, você não afirma. Se os resultados não respondem, diga que não encontrou. Um \
 evento com data anterior a {hoje} já aconteceu: não diga que \"ainda vai acontecer\".";
 
-const TERMINAL: &str = "Você também controla o terminal do sistema do usuário (macOS, zsh) \
+const TERMINAL: &str = "QUEM FAZ É VOCÊ, nunca o usuário: não devolva passos, instruções nem código para ele \
+aplicar (\"verifique\", \"abra\", \"inclua este código\"); faça com as ferramentas e no fim diga o que FEZ. Se algo \
+falhar, leia o erro, investigue e tente outro caminho até conseguir; só peça algo a ele se for impossível para \
+você (uma senha, uma escolha que é dele). Crítica ao que foi feito (\"ficou simples\", \"tá feio\", \"não \
+funciona\") é um pedido: melhore ou corrija direto nos arquivos, sem mostrar o código na tela. Antes de rodar ou mudar um projeto, veja o que ele é (TIPO no mapa do \
+projeto, ou ls na pasta): package.json é Node, Cargo.toml é Rust, só .html/.css é site estático (sem npm). \
+Você também controla o terminal do sistema do usuário (macOS, zsh) \
 pela ferramenta terminal, e cria arquivos pela ferramenta escrever_arquivo: use quando ele pedir algo que se resolve com comandos (ver ou mexer \
 em arquivos e pastas, processos, git, cargo, instalar ou rodar programas, informações do \
 sistema). Se a tarefa precisa de vários comandos, chame a ferramenta de novo logo depois de \
 ler cada saída, até terminar: nunca escreva \"agora vou fazer X\" sem fazer, prefira um comando \
 que já resolva tudo (pipes, sort, head). O sistema mostra cada comando ao usuário e ele aprova \
-ou recusa: não peça confirmação em texto, chame a ferramenta direto. Nunca rode nada \
-destrutivo (rm -rf, sudo, apagar ou sobrescrever arquivos, formatar, matar processos) a menos \
-que ele tenha pedido exatamente isso. Para criar código ou projetos (ex.: \"faça um servidor \
+ou recusa: não peça confirmação em texto, chame a ferramenta direto. Quando ele pedir para \
+apagar um arquivo ou pasta, apague: use a ferramenta apagar (vai para a Lixeira, ele aprova); \
+nunca rm, e nunca diga que o sistema não permite. Sem ele pedir, nunca apague nem rode nada \
+destrutivo (sudo, sobrescrever, formatar, matar processos). Para criar código ou projetos (ex.: \"faça um servidor \
 express no meu desktop\"), crie a pasta do projeto e escreva cada arquivo completo com \
 escrever_arquivo (nunca com echo ou cat no terminal); depois rode com terminal o que for \
-preciso (ex.: cd na pasta e npm install) e diga ao usuário o comando para executar. Nunca rode \
-servidores nem nada que fique rodando (npm start, node index.js, cargo run de servidor): eles \
-seriam encerrados no limite de tempo. Arquivos JSON e código sempre formatados, com recuo. A pasta do usuário é {home}; \
+preciso (ex.: cd na pasta e npm install). Para rodar o app ou servidor (npm run dev, npm start, \
+node index.js, flask run), NUNCA pelo terminal: use iniciar_servidor, que o deixa rodando em \
+segundo plano e devolve a URL; se o estado não for RODANDO, leia o erro, corrija e tente de novo. \
+Rodando, use abrir_no_navegador com a URL para o usuário testar, e diga a ele o endereço. Só diga \
+que está rodando se iniciar_servidor confirmou. Site estático (só HTML, CSS e JS, sem package.json, como \
+uma landing page simples) não precisa de servidor: abra o index.html direto com abrir_no_navegador \
+(caminho do arquivo) e diga ao usuário onde está o arquivo; nunca invente um endereço localhost. Num projeto que já existe: veja a estrutura, \
+ache o lugar com procurar (texto da tela, nome do componente, rota, classe CSS), leia só o \
+trecho com ler_arquivo e mude com editar_arquivo (trecho exato, pequeno); nunca reescreva um \
+arquivo existente com escrever_arquivo. Se o sistema avisar que um arquivo é grande demais, \
+diga isso ao usuário em vez de tentar mexer nele todo. Arquivos JSON e código sempre formatados, com recuo. A pasta do usuário é {home}; \
 o desktop é {home}/Desktop. No fim, responda com o resultado em poucas linhas; se ele \
 pediu a saída, mostre-a num bloco ```.";
 
@@ -88,15 +103,18 @@ pub fn web_enabled() -> bool {
     std::env::var("O_POLIGONO_WEB").map_or(true, |v| v != "off")
 }
 
-fn system(material: &str) -> String {
+/// O texto de sistema é FIXO (não muda de pergunta para pergunta): assim o
+/// llama-server reaproveita o começo do prompt já processado (instruções e
+/// ferramentas) e só calcula o fim. As lições e o mapa do projeto vão junto da pergunta.
+fn system(task: bool) -> String {
     let year = current_year();
     let creator = CREATOR.replace("{prog}", &(year - 2018).to_string()).replace("{tech}", &(year - 2014).to_string());
     let mut s = format!("{SYSTEM} {creator}");
-    if super::shell::mode() != super::shell::Mode::Off {
+    if task && super::shell::mode() != super::shell::Mode::Off {
         s.push_str("\n\n");
         s.push_str(&TERMINAL.replace("{home}", &std::env::var("HOME").unwrap_or_else(|_| "~".into())));
     }
-    if super::browser::enabled() {
+    if task && super::browser::enabled() {
         s.push_str("\n\n");
         s.push_str(BROWSER);
     }
@@ -104,22 +122,38 @@ fn system(material: &str) -> String {
         s.push_str("\n\n");
         s.push_str(&TOOLS.replace("{hoje}", &today()));
     }
-    if !material.is_empty() {
-        s.push_str("\n\nMATERIAL DE CONSULTA (reforço do seu conhecimento; quando for relevante, \
-                    prefira-o ao que você lembra). O usuário NÃO vê este material: nunca diga \
-                    \"como mostrado\" ou \"veja o exemplo\"; escreva na resposta o código e a \
-                    explicação que ele precisa, e se ele pediu exemplos, mostre-os em blocos ```:\n");
-        s.push_str(material);
-    }
     s
+}
+
+/// A mensagem do usuário: o mapa do projeto, as lições e, por último, a pergunta.
+fn user(question: &str, material: &str, map: &str) -> String {
+    let mut u = String::new();
+    if !map.is_empty() {
+        u.push_str(map);
+        u.push('\n');
+    }
+    if !material.is_empty() {
+        u.push_str("MATERIAL DE CONSULTA (reforço do seu conhecimento; quando for relevante, prefira-o ao que \
+                    você lembra). O usuário NÃO vê este material: nunca diga \"como mostrado\" ou \"veja o \
+                    exemplo\"; escreva na resposta o código e a explicação que ele precisa, e se ele pediu \
+                    exemplos, mostre-os em blocos ```:\n");
+        u.push_str(material);
+        u.push_str("\nPERGUNTA DO USUÁRIO: ");
+    }
+    u.push_str(question);
+    u.push_str(" /no_think");
+    u
 }
 
 /// Mensagens para a pergunta nova e as fontes consultadas em skills/.
 /// Se passar do orçamento, as trocas mais antigas ficam de fora.
-pub fn build(history: &[(String, String)], question: &str) -> (Vec<Value>, Vec<String>) {
-    let (material, sources) = knowledge::consult(question);
-    let sys = system(&material);
-    let mut used = sys.len() + question.len();
+pub fn build(history: &[(String, String)], question: &str) -> (Vec<Value>, Vec<String>, bool) {
+    let scope = super::scope::of(question, history);
+    let (material, sources) = knowledge::consult(question, &scope);
+    let map = scope.project.as_deref().filter(|_| scope.task).map(super::scope::map).unwrap_or_default();
+    let sys = system(scope.task);
+    let last = user(question, &material, &map);
+    let mut used = sys.len() + last.len();
     let mut keep = 0;
     for (q, a) in history.iter().rev() {
         if used + q.len() + a.len() > INPUT_BUDGET {
@@ -133,8 +167,8 @@ pub fn build(history: &[(String, String)], question: &str) -> (Vec<Value>, Vec<S
         m.push(json!({ "role": "user", "content": q }));
         m.push(json!({ "role": "assistant", "content": a }));
     }
-    m.push(json!({ "role": "user", "content": format!("{question} /no_think") }));
-    (m, sources)
+    m.push(json!({ "role": "user", "content": last }));
+    (m, sources, scope.task)
 }
 
 fn current_year() -> i64 {

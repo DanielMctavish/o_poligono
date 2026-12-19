@@ -29,6 +29,12 @@ pub fn write(path: &str, content: &str, slot: &Slot) -> String {
     }
     let lines = content.lines().count();
     let exists = full.exists();
+    // reescrever um arquivo grande de memória perde código: para mudar parte dele, editar_arquivo
+    let old_lines = if exists { std::fs::read_to_string(&full).map_or(0, |t| t.lines().count()) } else { 0 };
+    if old_lines > 80 {
+        return format!("NÃO GRAVADO: {} já existe e tem {old_lines} linhas. Para mudar parte dele, use editar_arquivo \
+                        (reescrever o arquivo inteiro arrisca perder código).", pretty(&full));
+    }
     let shown = pretty(&full);
     let what = if exists {
         format!("SOBRESCREVER o arquivo existente:  {shown}  ({lines} linhas)")
@@ -181,7 +187,7 @@ fn relative_specs(body: &str) -> Vec<String> {
 }
 
 /// O erro de um .json que não abre, se for o caso.
-fn bad_json(path: &Path, body: &str) -> Option<String> {
+pub(super) fn bad_json(path: &Path, body: &str) -> Option<String> {
     let json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
     let err = serde_json::from_str::<serde_json::Value>(body).err().filter(|_| json)?;
     Some(format!("linha {}, coluna {}: {err}", err.line(), err.column()))
@@ -218,17 +224,35 @@ fn repair_line(line: &str) -> Option<String> {
 }
 
 /// `~` vira a pasta do usuário; caminho relativo cai na pasta atual do terminal.
-fn resolve(path: &str) -> PathBuf {
+pub(super) fn resolve(path: &str) -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
     let p = if path == "~" {
-        home
+        home.clone()
     } else if let Some(rest) = path.strip_prefix("~/") {
         home.join(rest)
     } else {
         PathBuf::from(path)
     };
     let p = if p.is_absolute() { p } else { shell::cwd().join(p) };
-    normalize(&p)
+    moved(normalize(&p), &home)
+}
+
+/// `~/loja` que não existe, mas `~/Desktop/loja` (ou Documents) existe: o usuário quis dizer esta.
+fn moved(p: PathBuf, home: &Path) -> PathBuf {
+    let Ok(rest) = p.strip_prefix(home) else { return p };
+    let Some(first) = rest.components().next() else { return p };
+    if home.join(first).exists() {
+        return p;
+    }
+    let found = ["Desktop", "Documents"].iter().find(|d| home.join(d).join(first).exists());
+    found.map_or(p.clone(), |d| home.join(d).join(rest))
+}
+
+/// Dica quando `p` não existe mas há um arquivo com o mesmo nome em `src/` (o caso comum no React).
+pub(super) fn near(p: &Path) -> String {
+    let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { return String::new() };
+    let c = dir.join("src").join(name);
+    if !p.exists() && c.is_file() { format!(" O arquivo existe em {}: use esse caminho.", pretty(&c)) } else { String::new() }
 }
 
 /// Tira os `.` e resolve os `..` sem exigir que o caminho exista.
@@ -247,9 +271,67 @@ fn normalize(p: &Path) -> PathBuf {
 }
 
 /// O caminho com `~` no lugar da pasta do usuário (mais curto na barra).
-fn pretty(p: &Path) -> String {
+pub(super) fn pretty(p: &Path) -> String {
     match std::env::var_os("HOME").map(PathBuf::from) {
         Some(home) if p.starts_with(&home) => format!("~/{}", p.strip_prefix(&home).unwrap_or(p).display()),
         _ => p.display().to_string(),
     }
+}
+
+/// A ferramenta `apagar`: move para a Lixeira (dá para recuperar), com aprovação.
+pub fn trash_tool() -> serde_json::Value {
+    serde_json::json!({ "type": "function", "function": {
+        "name": "apagar",
+        "description": "Apaga um arquivo ou pasta (com tudo dentro) que o usuário pediu para apagar, movendo para a \
+            Lixeira: ele aprova antes e pode recuperar depois. Use esta ferramenta, nunca rm no terminal.",
+        "parameters": { "type": "object", "required": ["caminho"],
+            "properties": { "caminho": { "type": "string", "description": "ex.: ~/Desktop/teste-api" } } } } })
+}
+
+pub fn trash(path: &str, slot: &Slot) -> String {
+    if shell::mode() == shell::Mode::Off {
+        return "Apagar está desligado (O_POLIGONO_TERMINAL=off).".into();
+    }
+    let full = resolve(path.trim());
+    let shown = pretty(&full);
+    if path.trim().is_empty() || !full.exists() {
+        return format!("{shown} não existe (confira o caminho com estrutura ou ls).");
+    }
+    // só dentro da pasta do usuário, e nunca uma das pastas pessoais inteiras
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+    let personal = ["", "Desktop", "Documents", "Downloads", "Library", "Pictures", "Music", "Movies", "Applications", "Public", ".Trash"];
+    if !full.starts_with(&home) || personal.iter().any(|p| full == home.join(p)) {
+        return format!("NÃO APAGADO: {shown} é uma pasta do sistema ou uma pasta pessoal inteira. Explique ao usuário que \
+                        isso você não apaga; arquivos e pastas DENTRO dela, sim.");
+    }
+    let what = if full.is_dir() {
+        format!("apagar (mover para a Lixeira) a pasta:  {shown}  ({} arquivos)", count(&full))
+    } else {
+        format!("apagar (mover para a Lixeira):  {shown}")
+    };
+    if shell::mode() == shell::Mode::Ask && !shell::approved(&what, slot) {
+        note(slot, format!("recusado: {shown}"));
+        return format!("O usuário RECUSOU apagar {shown}. Não tente de novo.");
+    }
+    let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let bin = home.join(".Trash");
+    let dest = (0..100).map(|i| bin.join(if i == 0 { name.clone() } else { format!("{name} {i}") })).find(|p| !p.exists());
+    let moved = dest.as_ref().is_some_and(|d| std::fs::rename(&full, d).is_ok()) || finder_delete(&full);
+    if !moved || full.exists() {
+        return format!("Não consegui mover {shown} para a Lixeira. Diga ao usuário para apagar pelo Finder.");
+    }
+    shell::leave(&full);
+    note(slot, format!("apagou: {shown}"));
+    format!("APAGADO: {shown} foi para a Lixeira (o usuário pode recuperar de lá).")
+}
+
+/// Outro disco (o rename não atravessa volumes): pede ao Finder.
+fn finder_delete(p: &Path) -> bool {
+    let quoted = p.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!("tell application \"Finder\" to delete (POSIX file \"{quoted}\" as alias)");
+    std::process::Command::new("osascript").args(["-e", &script]).output().is_ok_and(|o| o.status.success())
+}
+
+fn count(d: &Path) -> usize {
+    std::fs::read_dir(d).map_or(0, |r| r.flatten().map(|e| if e.path().is_dir() { count(&e.path()) } else { 1 }).sum())
 }

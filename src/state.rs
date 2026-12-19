@@ -1,6 +1,7 @@
 //! Estado da apresentação: etapa, orientação do cubo, zoom, cor e mouse.
 //! As respostas da LLM (texto, areia e gráfico) ficam em `state/reply.rs`.
 
+mod activity;
 mod reply;
 
 use std::time::Instant;
@@ -32,6 +33,7 @@ pub struct State {
     pub ms: f64, // tempo médio de cálculo do quadro
     pub mouse: Mouse,
     pub morph: Morph, // efeito Hello world (Enter, etapas 3+)
+    pub act: Option<crate::morph::shapes::Activity>, // forma do que ele está fazendo
     pub typing: Option<String>, // pergunta sendo digitada
     pub llm: Llm,
     pub sand: Option<Sand>, // resposta longa escrita em areia
@@ -68,6 +70,7 @@ impl State {
             gfx: crate::gfx::supported(),
             ms: 0.0,
             morph: Morph::default(),
+            act: None,
             typing: None,
             llm: Llm::default(),
             sand: None,
@@ -78,7 +81,7 @@ impl State {
             answer: None,
             last_input: now,
             idle_spin: false,
-            mouse: Mouse { pressed: false, last: (0, 0), down: (0, 0), moved: false, last_move: now },
+            mouse: Mouse { pressed: false, last: (0, 0), down: (0, 0), moved: false, last_move: now, panning: None },
         }
     }
 
@@ -100,6 +103,12 @@ impl State {
         let dt = (now - self.last_t).as_secs_f64().min(0.1);
         self.last_t = now;
         if self.morph.step(dt) {
+            self.dirty = true;
+        }
+        if let Some(a) = self.act.as_mut() {
+            if !self.morph.active() {
+                a.step(dt); // a forma só se mexe depois de pousar
+            }
             self.dirty = true;
         }
         if let Some(s) = self.sand.as_mut() {
@@ -147,6 +156,7 @@ impl State {
         self.stage = n.clamp(1, STAGES.len()); // mantém a pose: a troca é contínua
         if self.stage < 3 {
             self.morph = Morph::default(); // o efeito só existe da etapa 3 em diante
+            self.act = None;
         }
         self.dirty = true;
         self.clear = true; // limpa texto e imagens da etapa anterior

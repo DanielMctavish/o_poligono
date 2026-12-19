@@ -13,6 +13,7 @@ mod smooth;
 
 use crate::canvas::Buffers;
 use crate::geometry::{Proj, Scene};
+use crate::morph::Dot;
 use crate::state::State;
 
 pub fn render(st: &State, b: &mut Buffers) {
@@ -24,6 +25,13 @@ pub fn render(st: &State, b: &mut Buffers) {
     }
     if st.morph.active() {
         particles::render(b, st, &st.morph.dots, st.morph.size); // efeito curto no lugar do cubo
+        return;
+    }
+    if let Some(a) = st.act.as_ref().filter(|_| st.stage >= 3) {
+        // a forma do que ele está fazendo (globo, folha, terminal...), viva
+        let grid = st.grid(&b.d, (b.hd.w, b.hd.h), false);
+        let dots: Vec<Dot> = a.sample(&b.d, grid, st.zoom, st.scheme).into_iter().map(|(p, rgb)| Dot { x: p[0], y: p[1], rgb }).collect();
+        particles::render(b, st, &dots, grid.2 as f64 / grid.0 as f64);
         return;
     }
     if let Some(ch) = &st.chart {

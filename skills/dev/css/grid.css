@@ -1,0 +1,19 @@
+/* # Subgrid no CSS Grid: grid-template-columns: subgrid, alinhar cards */
+/* Um item de grid que é também display: grid normalmente cria trilhas
+   novas, sem relação com as do pai. Com subgrid, o filho usa as LINHAS ou
+   COLUNAS do pai: o caso clássico é alinhar título, texto e botão de cards
+   lado a lado, mesmo com textos de tamanhos diferentes. O item precisa
+   ocupar as trilhas que vai herdar (grid-row: span 3). Suporte geral
+   desde set/2023 (Chrome 117, Safari 16, Firefox 71). */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1.5rem;
+}
+.card {
+  display: grid;
+  grid-row: span 3;               /* título, texto, botão */
+  grid-template-rows: subgrid;    /* usa as linhas do .cards */
+  gap: 0.75rem;
+}
+.card__botao { align-self: end; }

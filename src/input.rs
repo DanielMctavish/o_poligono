@@ -17,6 +17,7 @@ pub struct Mouse {
     pub down: (i32, i32),
     pub moved: bool,
     pub last_move: Instant,
+    pub panning: Option<i32>, // arrastando o mapa de skills: a última linha do mouse
 }
 
 pub enum Flow {
@@ -114,6 +115,17 @@ fn mouse(st: &mut State, b: &Buffers, me: MouseEvent) {
         MouseEventKind::ScrollDown if st.scroll(3) => {}
         MouseEventKind::ScrollUp => st.set_zoom(st.zoom * 1.1),
         MouseEventKind::ScrollDown => st.set_zoom(st.zoom / 1.1),
+        // mapa de skills: o botão do meio (ou o esquerdo) arrasta a árvore para cima e para baixo
+        MouseEventKind::Down(MouseButton::Middle | MouseButton::Left) if st.pan(0, &b.d, (b.hd.w, b.hd.h)) => {
+            st.mouse.panning = Some(y);
+        }
+        MouseEventKind::Drag(MouseButton::Middle | MouseButton::Left) if st.mouse.panning.is_some() => {
+            let last = st.mouse.panning.replace(y).unwrap_or(y);
+            st.pan(y - last, &b.d, (b.hd.w, b.hd.h));
+        }
+        MouseEventKind::Up(MouseButton::Middle | MouseButton::Left) if st.mouse.panning.is_some() => {
+            st.mouse.panning = None;
+        }
         MouseEventKind::Down(MouseButton::Left) => {
             st.mouse.pressed = true;
             st.mouse.moved = false;

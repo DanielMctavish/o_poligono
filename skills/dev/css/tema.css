@@ -1,0 +1,46 @@
+/* # Variáveis CSS (custom properties): :root, var() com fallback, escopo, mudar cor primária */
+/* Declare tokens em :root (globais) e use var(--nome, fallback). Elas
+   herdam e podem ser redefinidas num escopo (.tema-escuro, .card--alerta)
+   ou em media query; dá para ler/alterar no JS:
+   el.style.setProperty('--cor-primaria', '#16a34a').
+   Para MUDAR A COR PRIMÁRIA de um projeto que já usa variáveis: altere só
+   o valor em :root (e variantes derivadas, como --cor-primaria-escura); não
+   troque cor por cor nos componentes. Procure antes por cores fixas
+   esquecidas (grep "#2563eb" no projeto) e troque por var(). */
+:root {
+  --cor-primaria: #16a34a;
+  --cor-primaria-escura: #15803d;
+  --raio: 0.5rem;
+}
+.botao {
+  background: var(--cor-primaria);
+  border-radius: var(--raio, 4px);
+}
+.botao:hover { background: var(--cor-primaria-escura); }
+.alerta { --cor-primaria: #dc2626; } /* escopo: só dentro de .alerta */
+
+/* # Dark mode (tema escuro): prefers-color-scheme + variáveis + alternar tema manual (data-theme, localStorage) */
+/* Padrão mais simples e robusto: o CSS só conhece <html data-theme="dark">;
+   o JS escolhe o tema ao CARREGAR (o salvo no localStorage ou, se não
+   houver, o do sistema via prefers-color-scheme) e alterna no clique.
+   color-scheme faz scrollbar e inputs nativos seguirem o tema. Defina TODA
+   variável que usar (--cor-primaria etc.) nos dois temas. Ponha o script
+   no fim do <body> (ou no <head> para não piscar). script.js:
+   const html = document.documentElement;
+   html.dataset.theme = localStorage.getItem('tema') ??
+     (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+   botao.addEventListener('click', () => {
+     html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark'; // lê o atual
+     localStorage.setItem('tema', html.dataset.theme);
+   });
+   Cuidado: a || b ? c : d é (a || b) ? c : d; use ?? com parênteses. */
+:root {
+  --fundo: #ffffff; --texto: #111827; --superficie: #f3f4f6;
+  --cor-primaria: #4f46e5; color-scheme: light;
+}
+[data-theme="dark"] {
+  --fundo: #0f172a; --texto: #e5e7eb; --superficie: #1e293b;
+  --cor-primaria: #818cf8; color-scheme: dark;
+}
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--fundo); color: var(--texto); transition: background-color 200ms, color 200ms; }
+.botao-tema { background: var(--cor-primaria); color: #fff; border: 0; border-radius: 0.5rem; padding: 0.5rem 1rem; }

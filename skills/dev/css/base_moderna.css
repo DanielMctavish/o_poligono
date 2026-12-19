@@ -1,0 +1,71 @@
+/* # Base de estilo moderno e bonito para tela, página ou seção em html e css: design tokens (cores, espaçamento, raio, sombra, fonte) */
+/* Para QUALQUER tela nova (login, card, formulário, dashboard, landing):
+   comece com estes tokens em :root e use SÓ eles (nada de cor ou px solto).
+   Espaços em escala de 4/8px; 1 cor primária + neutros; fonte do sistema
+   (não Arial); sombra suave; raio consistente. Toda variável usada no CSS
+   precisa estar DEFINIDA aqui. Inclua o reset (box-sizing, img). Isto é
+   um MODELO: o projeto do usuário não tem estas classes; escreva o CSS. */
+:root {
+  --cor-primaria: #4f46e5;
+  --cor-primaria-hover: #4338ca;
+  --cor-texto: #111827;
+  --cor-texto-suave: #6b7280;
+  --cor-borda: #e5e7eb;
+  --cor-fundo: #f8fafc;
+  --cor-superficie: #ffffff;
+  --cor-erro: #dc2626;
+  --esp-1: 0.25rem; --esp-2: 0.5rem; --esp-3: 0.75rem;
+  --esp-4: 1rem; --esp-6: 1.5rem; --esp-8: 2rem;
+  --raio: 0.75rem;
+  --sombra: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px rgb(0 0 0 / 0.08);
+  --fonte: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--fonte);
+  line-height: 1.5;
+  color: var(--cor-texto);
+  background: var(--cor-fundo);
+}
+img { max-width: 100%; display: block; }
+h1, h2, h3 { line-height: 1.2; margin: 0 0 var(--esp-2); }
+
+/* # Componentes bonitos: botões (primário, secundário, perigo, desabilitado), input com label, card, estados hover/focus/active */
+/* Use com os tokens da "base de estilo moderno". Botão e input com a
+   MESMA altura; todo input com <label> visível (placeholder não é label);
+   estados :hover, :focus-visible, :active e :disabled sempre. Botão
+   desabilitado = atributo disabled (<button class="btn" disabled>), não
+   uma classe. Variantes: <button class="btn btn--secundario">. Botão não
+   leva <label>. É um MODELO: ao responder, escreva o CSS (o usuário não o tem). */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--esp-2);
+  padding: var(--esp-3) var(--esp-6);
+  font: inherit; font-weight: 600;
+  color: #fff; background: var(--cor-primaria);
+  border: 0; border-radius: var(--raio); cursor: pointer;
+  transition: background-color 150ms, transform 150ms;
+}
+.btn:hover { background: var(--cor-primaria-hover); }
+.btn:active { transform: translateY(1px); }
+.btn:focus-visible { outline: 3px solid var(--cor-primaria); outline-offset: 2px; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
+.btn--secundario { background: transparent; color: var(--cor-primaria); box-shadow: inset 0 0 0 1px var(--cor-borda); }
+.btn--secundario:hover { background: color-mix(in srgb, var(--cor-primaria) 8%, transparent); }
+.btn--perigo { background: var(--cor-erro); }
+.btn--perigo:hover { background: #b91c1c; }
+
+.campo { display: grid; gap: var(--esp-1); }
+.campo label { font-size: 0.875rem; font-weight: 500; }
+.input {
+  padding: var(--esp-3) var(--esp-4); font: inherit;
+  border: 1px solid var(--cor-borda); border-radius: var(--raio);
+  background: var(--cor-superficie);
+}
+.input:focus { outline: none; border-color: var(--cor-primaria);
+  box-shadow: 0 0 0 4px rgb(79 70 229 / 0.15); }
+
+.card {
+  background: var(--cor-superficie); border: 1px solid var(--cor-borda);
+  border-radius: var(--raio); box-shadow: var(--sombra); padding: var(--esp-6);
+}

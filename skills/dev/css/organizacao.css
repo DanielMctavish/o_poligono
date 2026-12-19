@@ -1,0 +1,15 @@
+/* # Nomenclatura BEM (Block, Element, Modifier): bloco__elemento--modificador */
+/* Sintaxe: .bloco__elemento--modificador (mostre-a com um exemplo).
+   Bloco = componente independente (.card). Elemento = parte do bloco, com
+   dois underlines (.card__titulo, .card__botao); não encadeie elementos
+   (.card__corpo__titulo: errado, use .card__titulo). Modificador = variação
+   ou estado, com dois hifens (.card--destaque, .card__botao--grande).
+   Use sempre só UMA classe por seletor (especificidade baixa e igual), sem
+   ids nem tags; o modificador vai JUNTO da classe base no HTML:
+   <article class="card card--destaque">. Estado de JS pode usar is-/has-
+   (.is-aberto). Com CSS Modules ou Tailwind o BEM é menos necessário. */
+.card { padding: 1rem; border-radius: 0.5rem; }
+.card__titulo { font-size: 1.25rem; }
+.card__botao { margin-top: auto; }
+.card--destaque { border: 2px solid #2563eb; }
+.card__botao--grande { padding: 1rem 2rem; }

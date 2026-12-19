@@ -1,0 +1,45 @@
+/* # Card de produto responsivo: imagem, nome, preço e botão comprar (grade de produtos) */
+/* Não use width fixo em px: o card ocupa a coluna do grid e o grid é
+   auto-fit. Imagem com aspect-ratio + object-fit (não distorce, sem height
+   fixo). Coluna flex para o botão ir ao pé (margin-top: auto) mesmo com
+   nomes de tamanhos diferentes. Imagem de exemplo: https://picsum.photos/600/450
+   (via.placeholder.com saiu do ar). Hover sutil e foco visível. */
+:root { --cor-primaria: #4f46e5; --cor-primaria-hover: #4338ca;
+  --cor-borda: #e5e7eb; --raio: 0.75rem; --sombra: 0 8px 24px rgb(0 0 0 / 0.08); }
+body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, sans-serif; color: #111827; background: #f8fafc; }
+.produtos { display: grid; gap: 1.5rem; padding: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); }
+.produto { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem;
+  background: #fff; border: 1px solid var(--cor-borda); border-radius: var(--raio);
+  transition: box-shadow 200ms, transform 200ms; }
+.produto:hover { box-shadow: var(--sombra); transform: translateY(-2px); }
+.produto img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: calc(var(--raio) - 0.25rem); }
+.produto__nome { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
+.produto__preco { font-size: 1.25rem; font-weight: 700; }
+.produto__botao { margin-top: auto; padding: 0.75rem; font: inherit; font-weight: 600; color: #fff;
+  background: var(--cor-primaria); border: 0; border-radius: var(--raio); cursor: pointer; }
+.produto__botao:hover { background: var(--cor-primaria-hover); }
+.produto__botao:focus-visible { outline: 3px solid var(--cor-primaria); outline-offset: 2px; }
+
+/* # Modal (janela, popup, dialog) com fundo escurecido: <dialog>, ::backdrop, showModal(), abrir e fechar */
+/* Use o elemento <dialog>: dialog.showModal() abre por cima de tudo (top
+   layer, sem briga de z-index), prende o foco dentro, fecha com Esc e
+   devolve o foco ao botão. O fundo escuro é ::backdrop. HTML:
+   <button id="abrir">Abrir</button>
+   <dialog id="modal" aria-labelledby="t"><h2 id="t">Título</h2>...
+   <form method="dialog"><button>Fechar</button></form></dialog>
+   (botão dentro de form method="dialog" fecha sem JS). JS:
+   abrir.addEventListener('click', () => modal.showModal());
+   modal.addEventListener('click', e => { if (e.target === modal) modal.close(); }); // clique fora
+   Não faça modal com div + display none: sem foco preso nem Esc. */
+dialog {
+  width: min(100% - 2rem, 32rem);
+  padding: 1.5rem;
+  border: 0;
+  border-radius: 0.75rem;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.25);
+}
+dialog::backdrop { background: rgb(15 23 42 / 0.6); backdrop-filter: blur(2px); }
+dialog[open] { animation: surgir 200ms ease-out; }
+@keyframes surgir { from { opacity: 0; transform: translateY(8px); } }
+body:has(dialog[open]) { overflow: hidden; }
