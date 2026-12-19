@@ -60,8 +60,22 @@ impl Scene {
                 dot(&normals[i], &[-c[0], -c[1], CAM_D - c[2]]) > 0.0
             })
             .collect();
-        let (facets, outline) = Mesh::chamfered(bevel).visible(m);
+        let (facets, outline) = Mesh::chamfered(bevel).visible(m, [0.0; 3]);
         Scene { rot, normals, visible, facets, outline }
+    }
+
+    /// Várias caixas `(centro, meias-medidas)` giradas juntas (o gráfico de barras).
+    /// Só as etapas 7 e 8 desenham isso: elas resolvem quem está na frente.
+    pub fn boxes(m: &Mat, boxes: &[(V3, V3)], bevel: f64) -> Self {
+        let mut sc = Scene::new(m, 0.0);
+        sc.facets.clear();
+        sc.outline.clear();
+        for &(at, h) in boxes {
+            let (f, o) = Mesh::chamfered_box(h, bevel).visible(m, at);
+            sc.facets.extend(f);
+            sc.outline.extend(o);
+        }
+        sc
     }
 
     pub fn visible_edges(&self) -> Vec<(usize, usize)> {
@@ -183,6 +197,7 @@ impl Poly {
 /// Segmento de aresta suave (etapas 7 e 8), com largura em pixels.
 pub struct Seg {
     a: P2,
+    z: (f64, f64), // profundidade nas pontas (para não aparecer atrás de outra caixa)
     width: f64,
     dx: f64,
     dy: f64,
@@ -194,11 +209,13 @@ pub struct Seg {
 }
 
 impl Seg {
-    pub fn new(a: P2, b: P2, width: f64) -> Self {
+    /// `z`: profundidade das pontas (para sumir atrás de outra caixa).
+    pub fn new(a: P2, b: P2, width: f64, z: (f64, f64)) -> Self {
         let (dx, dy) = (b.sx - a.sx, b.sy - a.sy);
         let pad = width + 1.0;
         Seg {
             a,
+            z,
             width,
             dx,
             dy,
@@ -210,13 +227,17 @@ impl Seg {
         }
     }
 
-    /// Intensidade da aresta no ponto (0 = longe, 1 = em cima).
+    /// Intensidade da aresta no ponto (0 = longe, 1 = em cima), só se ela não
+    /// estiver atrás de uma face mais próxima (`front`: z da face da frente).
     #[inline]
-    pub fn value(&self, cx: f64, cy: f64) -> f64 {
+    pub fn value(&self, cx: f64, cy: f64, front: f64) -> f64 {
         if cx < self.min_x || cx > self.max_x || cy < self.min_y || cy > self.max_y {
             return 0.0;
         }
         let t = (((cx - self.a.sx) * self.dx + (cy - self.a.sy) * self.dy) / self.len2).clamp(0.0, 1.0);
+        if self.z.0 + (self.z.1 - self.z.0) * t < front - 0.04 {
+            return 0.0;
+        }
         let d = (cx - (self.a.sx + t * self.dx)).hypot(cy - (self.a.sy + t * self.dy));
         1.0 - d / self.width
     }

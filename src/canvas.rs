@@ -94,6 +94,8 @@ pub struct Buffers {
     pub hd: HdFrame,
     // etapa 7: pixels das partículas (efeito Hello world)
     pub pix: Vec<u8>,
+    // rótulos em texto do terminal por cima do quadro: (linha, coluna, texto, cor)
+    pub notes: Vec<(usize, usize, String, [u8; 3])>,
 }
 
 impl Buffers {
@@ -114,6 +116,7 @@ impl Buffers {
             lines: (0..d.hi).map(|_| String::with_capacity(d.wi * 32)).collect(),
             hd: HdFrame::new(d.wi, d.hi, d.cell_px),
             pix: Vec::new(),
+            notes: Vec::new(),
         }
     }
 

@@ -5,11 +5,14 @@ use rayon::prelude::*;
 
 use super::raster::Raster;
 use crate::canvas::{bayer, Buffers};
+use crate::chart::Chart;
+use crate::math::Mat;
 use crate::config::{HD_EDGE_PX, HD_SS};
 use crate::geometry::{Proj, Scene};
 use crate::light::Scheme;
 
-pub fn stage8(b: &mut Buffers, sc: &Scene, zoom: f64, scheme: Scheme) {
+/// `chart`: com um gráfico na tela, carimba os rótulos sobre a imagem.
+pub fn stage8(b: &mut Buffers, sc: &Scene, zoom: f64, scheme: Scheme, chart: Option<(&Chart, &Mat)>) {
     let d = b.d;
     let hd = &mut b.hd;
     hd.ensure();
@@ -37,5 +40,10 @@ pub fn stage8(b: &mut Buffers, sc: &Scene, zoom: f64, scheme: Scheme) {
         }
     });
 
-    hd.encode(d.wi, d.hi);
+    if let Some((ch, rot)) = chart {
+        for l in ch.labels(rot, &pr, w, h) {
+            super::chart::stamp(&mut b.hd.rgb, w, h, &l);
+        }
+    }
+    b.hd.encode(d.wi, d.hi);
 }

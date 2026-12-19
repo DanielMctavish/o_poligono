@@ -8,8 +8,7 @@ use crate::config::BG;
 use crate::morph::Dot;
 use crate::state::State;
 
-pub fn render(b: &mut Buffers, st: &State) {
-    let (dots, size) = (&st.morph.dots, st.morph.size);
+pub fn render(b: &mut Buffers, st: &State, dots: &[Dot], size: f64) {
     match st.stage {
         8 if st.gfx => image(b, dots, size),
         7 | 8 => halfblock(b, dots, size),
@@ -38,7 +37,13 @@ fn halfblock(b: &mut Buffers, dots: &[Dot], size: f64) {
     let (w, h) = (b.d.pw, b.d.ph);
     b.pix.resize(w * h * 3, 0);
     splat(&mut b.pix, w, h, dots, (size * w as f64 * 0.5).max(0.5));
-    let pix = &b.pix;
+    pix_lines(b);
+}
+
+/// Converte `b.pix` (pw × ph) em linhas de meio-blocos ▀ (2 pixels por célula).
+pub(super) fn pix_lines(b: &mut Buffers) {
+    let (w, h) = (b.d.pw, b.d.ph);
+    let pix = &b.pix[..w * h * 3];
     let get = |x: usize, y: usize| {
         let i = (y * w + x) * 3;
         [pix[i], pix[i + 1], pix[i + 2]]

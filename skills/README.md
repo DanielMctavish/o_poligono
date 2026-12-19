@@ -1,0 +1,48 @@
+# Treinamento do Polígono (skills)
+
+Material de consulta do Polígono. A cada pergunta, o programa relê esta pasta
+inteira (com subpastas), ranqueia as lições por BM25 contra a pergunta e põe as
+mais relevantes (até ~3600 letras) no prompt do modelo, como "MATERIAL DE
+CONSULTA". Não é preciso recompilar: salvou o arquivo, já vale na próxima pergunta.
+
+## Pastas
+
+- `dev/rust/` — programação em Rust. Outras linguagens: `dev/<linguagem>/`.
+- `web/` — como pesquisar e acessar a internet com as ferramentas `buscar` e `abrir`.
+- `terminal/` — como usar a ferramenta `terminal` (comandos do macOS/zsh, encadear passos, ler saídas).
+
+## Formato
+
+Arquivos `.rs` (também aceita `.md` e `.txt`). Cada lição começa numa linha
+de título:
+
+```rust
+// # Título curto com as palavras que a pergunta usaria
+// Explicação em comentários, direta, em português.
+
+fn exemplo() -> u32 {
+    42 // código de verdade: o arquivo precisa compilar
+}
+```
+
+Regras:
+
+- Uma lição = do `// # Título` até o próximo `// # `. Uma lição curta e
+  focada (até ~1500 letras) funciona melhor que um texto longo: só as
+  relevantes cabem no prompt.
+- O título conta em dobro na busca: use os termos que alguém digitaria
+  (em português e em inglês, como "borrow checker / empréstimo").
+- Os `.rs` de `dev/rust/` precisam compilar sozinhos:
+  `rustc --edition 2021 --crate-type lib --emit=metadata -o /tmp/x arquivo.rs`.
+  Use `#![allow(dead_code)]` no topo do arquivo, se precisar.
+- Em `web/`, as lições são orientação (quais fontes, quais operadores, quando
+  abrir uma página), escritas em comentários `//`.
+
+## Testar sem abrir a tela
+
+```sh
+./target/release/o-poligono --pergunta "como funciona o borrow checker?"
+```
+
+No stderr aparecem as lições consultadas e as buscas feitas. Com
+`O_POLIGONO_DEBUG=1`, o resultado bruto de cada ferramenta também aparece.

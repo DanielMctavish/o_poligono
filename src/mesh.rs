@@ -25,26 +25,34 @@ fn sgn(bit: usize) -> f64 {
 }
 
 impl Mesh {
-    pub fn cube() -> Self {
+    /// Caixa simples de meias-medidas `h`.
+    pub fn cube(h: V3) -> Self {
         Mesh {
-            verts: VERTS.to_vec(),
+            verts: VERTS.iter().map(|v| [v[0] * h[0], v[1] * h[1], v[2] * h[2]]).collect(),
             polys: FACES.iter().map(|(v, n)| (v.to_vec(), *n)).collect(),
         }
     }
 
     pub fn chamfered(c: f64) -> Self {
-        if c <= 0.0 {
-            return Mesh::cube();
+        Mesh::chamfered_box([1.0; 3], c)
+    }
+
+    /// Caixa de meias-medidas `h` com chanfro de tamanho absoluto `c` (os
+    /// chanfros ficam a 45° mesmo numa caixa comprida, como as barras do gráfico).
+    pub fn chamfered_box(h: V3, c: f64) -> Self {
+        let c = c.min(h[0].min(h[1]).min(h[2]) * 0.5);
+        if c <= 1e-4 {
+            return Mesh::cube(h);
         }
-        let k = 1.0 - c;
+        let k = [h[0] - c, h[1] - c, h[2] - c];
         // canto i (bits x,y,z) gera 3 vértices, um em cada face que o toca
         let vid = |corner: usize, axis: usize| corner * 3 + axis;
         let mut verts = Vec::with_capacity(24);
         for i in 0..8 {
             let s = [sgn(i & 1), sgn(i >> 1 & 1), sgn(i >> 2 & 1)];
             for a in 0..3 {
-                let mut p = [s[0] * k, s[1] * k, s[2] * k];
-                p[a] = s[a];
+                let mut p = [s[0] * k[0], s[1] * k[1], s[2] * k[2]];
+                p[a] = s[a] * h[a];
                 verts.push(p);
             }
         }
@@ -83,8 +91,9 @@ impl Mesh {
     /// Gira a malha e devolve os polígonos virados para a câmera e as arestas
     /// a realçar: todas as visíveis no cubo simples; só o contorno no chanfrado
     /// (lá os próprios chanfros já desenham as arestas, com luz).
-    pub fn visible(&self, m: &Mat) -> (Vec<Facet>, Vec<(V3, V3)>) {
-        let rot: Vec<V3> = self.verts.iter().map(|v| rotate(m, v)).collect();
+    /// `at`: posição da malha antes de girar (as barras ficam lado a lado).
+    pub fn visible(&self, m: &Mat, at: V3) -> (Vec<Facet>, Vec<(V3, V3)>) {
+        let rot: Vec<V3> = self.verts.iter().map(|v| rotate(m, &[v[0] + at[0], v[1] + at[1], v[2] + at[2]])).collect();
         let mut facets = Vec::with_capacity(self.polys.len() / 2 + 1);
         let mut edges: Vec<((usize, usize), u8, u8)> = Vec::with_capacity(48); // aresta, total, visíveis
         for (idx, n) in &self.polys {
@@ -107,7 +116,7 @@ impl Mesh {
                 facets.push(Facet { pts: idx.iter().map(|&i| rot[i]).collect(), n });
             }
         }
-        let simple = self.polys.len() == 6;
+        let simple = self.polys.len() == FACES.len();
         let outline = edges
             .into_iter()
             .filter(|&(_, total, v)| if simple { v >= 1 } else { total == 2 && v == 1 })

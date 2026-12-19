@@ -10,16 +10,37 @@ use crate::config::{DRAG_K, STAGES};
 const MAX_QUESTION: usize = 120;
 use crate::state::State;
 
+/// Estado do botão esquerdo (arraste gira, clique troca a cor).
+pub struct Mouse {
+    pub pressed: bool,
+    pub last: (i32, i32),
+    pub down: (i32, i32),
+    pub moved: bool,
+    pub last_move: Instant,
+}
+
 pub enum Flow {
     Continue,
     Quit,
 }
 
 pub fn handle(st: &mut State, b: &mut Buffers, ev: Event) -> Flow {
+    if matches!(ev, Event::Key(_) | Event::Mouse(_)) {
+        st.touch();
+    }
     match ev {
         Event::Key(k) if k.kind == KeyEventKind::Press => {
             if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
                 return Flow::Quit;
+            }
+            if st.llm.pending().is_some() {
+                // o Polígono quer rodar um comando: só Enter aprova
+                match k.code {
+                    KeyCode::Enter => st.llm.approve(true),
+                    KeyCode::Esc | KeyCode::Char('n') => st.llm.approve(false),
+                    _ => {}
+                }
+                return Flow::Continue;
             }
             if st.typing.is_some() {
                 type_key(st, b, k.code); // digitando: as teclas viram texto
@@ -32,7 +53,15 @@ pub fn handle(st: &mut State, b: &mut Buffers, ev: Event) -> Flow {
                         st.set_stage(n);
                     }
                 }
+                KeyCode::Up if st.scroll(-1) => {}
+                KeyCode::Down if st.scroll(1) => {}
+                KeyCode::PageUp if st.scroll(-st.page()) => {}
+                KeyCode::PageDown if st.scroll(st.page()) => {}
+                KeyCode::Home if st.scroll(-1_000_000) => {}
+                KeyCode::End if st.scroll(1_000_000) => {}
+                KeyCode::Esc if st.back_to_cube(&b.d, (b.hd.w, b.hd.h)) => {}
                 KeyCode::Char('q') | KeyCode::Esc => return Flow::Quit,
+                KeyCode::Char('n') => st.forget(),
                 KeyCode::Char(' ') => st.toggle_pause(),
                 KeyCode::Char('c') => st.cycle_color(),
                 KeyCode::Char('b') => st.cycle_bevel(),
@@ -80,6 +109,8 @@ fn type_key(st: &mut State, b: &Buffers, code: KeyCode) {
 fn mouse(st: &mut State, b: &Buffers, me: MouseEvent) {
     let (x, y) = (me.column as i32, me.row as i32);
     match me.kind {
+        MouseEventKind::ScrollUp if st.scroll(-3) => {}
+        MouseEventKind::ScrollDown if st.scroll(3) => {}
         MouseEventKind::ScrollUp => st.set_zoom(st.zoom * 1.1),
         MouseEventKind::ScrollDown => st.set_zoom(st.zoom / 1.1),
         MouseEventKind::Down(MouseButton::Left) => {

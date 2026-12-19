@@ -13,22 +13,22 @@ use crate::light::{compute_light, shade_smooth, Scheme};
 
 pub const HELLO: &str = "Hello world";
 const MAX_LINE: usize = 16; // letras por linha do texto
-const DURATION: f64 = 2.4; // segundos da ida (e da volta)
-const MAX_DELAY: f64 = 0.35; // fração da animação usada para escalonar as saídas
+const DURATION: f64 = 1.0; // segundos da ida (e da volta)
+const MAX_DELAY: f64 = 0.2; // fração da animação usada para escalonar as saídas
 pub const STEP: usize = 2; // amostragem nas etapas 3–7, em subpixels braille
 pub const HD_STEP: usize = 3; // amostragem na etapa 8, em pixels reais (muito mais partículas)
 const WOBBLE: f64 = 0.0018; // tremor das letras paradas
 
 /// Gerador pseudoaleatório xorshift (sem dependências).
-struct Rng(u64);
+pub struct Rng(pub u64);
 impl Rng {
-    fn next(&mut self) -> f64 {
+    pub fn next(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 11) as f64 / (1u64 << 53) as f64
     }
-    fn range(&mut self, a: f64, b: f64) -> f64 {
+    pub fn range(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.next()
     }
 }
@@ -60,6 +60,7 @@ pub struct Morph {
     clock: f64,
     pub dots: Vec<Dot>,
     pub size: f64, // espaçamento entre partículas (fração da largura)
+    handoff: bool, // ao chegar, some e deixa o desenho sólido assumir (gráfico)
 }
 
 impl Morph {
@@ -67,9 +68,14 @@ impl Morph {
         !self.parts.is_empty()
     }
 
-    /// Inverte o sentido (Enter no meio do voo faz as partículas voltarem).
-    pub fn reverse(&mut self) {
-        self.dir = -self.dir;
+    /// As partículas voltam a montar o cubo (de onde estiverem).
+    pub fn to_cube(&mut self) {
+        self.dir = -1.0;
+    }
+
+    /// Há texto na tela (ou indo para ela)?
+    pub fn showing_text(&self) -> bool {
+        self.active() && self.dir > 0.0
     }
 
     /// Desmancha o cubo da cena atual rumo ao texto. `grid` é a grade de
@@ -105,7 +111,62 @@ impl Morph {
                 Particle { src, ctrl, dst, c0, c1: colors[t], delay: rng.next() * MAX_DELAY, phase: rng.range(0.0, 6.283) }
             })
             .collect();
-        let mut m = Morph { parts, p: 0.0, dir: 1.0, clock: 0.0, dots: Vec::new(), size: spacing[0] };
+        let mut m = Morph { parts, p: 0.0, dir: 1.0, clock: 0.0, dots: Vec::new(), size: spacing[0], handoff: false };
+        m.step(0.0);
+        m
+    }
+
+    /// O caminho de volta da areia: os grãos `dots` (texto longo) remontam o cubo.
+    pub fn gather(sc: &Scene, pr: Proj, grid: (usize, usize, usize), scheme: Scheme, dots: &[Dot]) -> Self {
+        let srcs = sample_cube(sc, pr, grid, scheme);
+        if srcs.is_empty() || dots.is_empty() {
+            return Morph::default();
+        }
+        let mut rng = Rng(dots.len() as u64 * 2654435761 | 1);
+        let n = srcs.len().max(dots.len());
+        let parts = (0..n)
+            .map(|i| {
+                let (src, c0) = srcs[(rng.next() * srcs.len() as f64) as usize % srcs.len()];
+                let d = dots[i % dots.len()];
+                let ctrl = [(src[0] + d.x) / 2.0 + rng.range(-0.15, 0.15), (src[1] + d.y) / 2.0 + rng.range(-0.2, 0.1)];
+                Particle { src, ctrl, dst: [d.x, d.y], c0, c1: d.rgb, delay: rng.next() * MAX_DELAY, phase: rng.range(0.0, 6.283) }
+            })
+            .collect();
+        let size = grid.2 as f64 / grid.0 as f64;
+        let mut m = Morph { parts, p: 1.0, dir: -1.0, clock: 0.0, dots: Vec::new(), size, handoff: false };
+        m.step(0.0);
+        m
+    }
+
+    /// Cubo (`cube`) ↔ outra forma amostrada (`shape`, ex.: o gráfico). `to_shape`:
+    /// o cubo explode e as partículas pousam na forma, e somem ao chegar (a forma
+    /// sólida assume); senão a forma vira partículas que remontam o cubo.
+    pub fn between(cube: &[([f64; 2], [f64; 3])], shape: &[([f64; 2], [f64; 3])], grid: (usize, usize, usize), to_shape: bool) -> Self {
+        if cube.is_empty() || shape.is_empty() {
+            return Morph::default();
+        }
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |t| t.as_nanos() as u64);
+        let mut rng = Rng(seed | 1);
+        let mut perm: Vec<usize> = (0..shape.len()).collect();
+        for i in (1..perm.len()).rev() {
+            perm.swap(i, (rng.next() * (i + 1) as f64) as usize);
+        }
+        let n = cube.len().max(shape.len());
+        let parts = (0..n)
+            .map(|i| {
+                let (src, c0) = cube[i % cube.len()];
+                let (dst, c1) = shape[perm[i % shape.len()]];
+                let k = rng.range(0.6, 1.8);
+                let ctrl = [
+                    (src[0] + dst[0]) / 2.0 + (src[0] - 0.5) * k + rng.range(-0.18, 0.18),
+                    (src[1] + dst[1]) / 2.0 + (src[1] - 0.5) * k + rng.range(-0.25, 0.25),
+                ];
+                Particle { src, ctrl, dst, c0, c1, delay: rng.next() * MAX_DELAY, phase: rng.range(0.0, 6.283) }
+            })
+            .collect();
+        let (p, dir) = if to_shape { (0.0, 1.0) } else { (1.0, -1.0) };
+        let size = grid.2 as f64 / grid.0 as f64;
+        let mut m = Morph { parts, p, dir, clock: 0.0, dots: Vec::new(), size, handoff: to_shape };
         m.step(0.0);
         m
     }
@@ -118,8 +179,8 @@ impl Morph {
         }
         self.clock += dt;
         self.p = (self.p + self.dir * dt / DURATION).clamp(0.0, 1.0);
-        if self.p <= 0.0 && self.dir < 0.0 {
-            *self = Morph::default(); // voltou a ser cubo
+        if (self.p <= 0.0 && self.dir < 0.0) || (self.p >= 1.0 && self.handoff) {
+            *self = Morph::default(); // voltou a ser cubo (ou a forma sólida assumiu)
             return true;
         }
         let (p, clock) = (self.p, self.clock);
@@ -148,7 +209,7 @@ impl Particle {
 }
 
 /// Pontos do cubo visível, com a cor que têm na tela (uma linha por tarefa).
-fn sample_cube(sc: &Scene, pr: Proj, (gw, gh, step): (usize, usize, usize), scheme: Scheme) -> Vec<([f64; 2], [f64; 3])> {
+pub fn sample_cube(sc: &Scene, pr: Proj, (gw, gh, step): (usize, usize, usize), scheme: Scheme) -> Vec<([f64; 2], [f64; 3])> {
     let polys = Poly::build(sc, pr);
     let rows: Vec<usize> = (0..gh).step_by(step).collect();
     rows.par_iter()
@@ -156,8 +217,13 @@ fn sample_cube(sc: &Scene, pr: Proj, (gw, gh, step): (usize, usize, usize), sche
             let polys = &polys;
             (0..gw).step_by(step).filter_map(move |x| {
                 let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
-                let q = polys.iter().find(|q| q.near(px, py, 0.0) && q.dist(px, py) >= 0.0)?;
-                let rgb = shade_smooth(compute_light(&q.point(px, py), &q.n), scheme);
+                // a face mais próxima da câmera (várias caixas no gráfico)
+                let (q, p) = polys
+                    .iter()
+                    .filter(|q| q.near(px, py, 0.0) && q.dist(px, py) >= 0.0)
+                    .map(|q| (q, q.point(px, py)))
+                    .max_by(|a, b| a.1[2].total_cmp(&b.1[2]))?;
+                let rgb = shade_smooth(compute_light(&p, &q.n), scheme);
                 Some(([px / gw as f64, py / gh as f64], rgb))
             })
         })

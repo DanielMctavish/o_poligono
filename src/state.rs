@@ -1,22 +1,18 @@
 //! Estado da apresentação: etapa, orientação do cubo, zoom, cor e mouse.
+//! As respostas da LLM (texto, areia e gráfico) ficam em `state/reply.rs`.
+
+mod reply;
 
 use std::time::Instant;
 
+use crate::chart::Chart;
 use crate::config::{BEVELS, DEFAULT_BEVEL, START_PAUSED, ROTATE_SPEED, SMOOTH, STAGES, ZOOM_MAX, ZOOM_MIN};
-use crate::canvas::Dims;
-use crate::geometry::{Proj, Scene};
 use crate::light::Scheme;
+use crate::input::Mouse;
 use crate::llm::Llm;
-use crate::morph::{Morph, HD_STEP, HELLO, STEP};
+use crate::morph::Morph;
 use crate::math::{mul, orthonormalize, rx, ry, rz, Mat};
-
-pub struct Mouse {
-    pub pressed: bool,
-    pub last: (i32, i32),
-    pub down: (i32, i32),
-    pub moved: bool,
-    pub last_move: Instant,
-}
+use crate::sand::Sand;
 
 pub struct State {
     pub stage: usize,
@@ -38,6 +34,14 @@ pub struct State {
     pub morph: Morph, // efeito Hello world (Enter, etapas 3+)
     pub typing: Option<String>, // pergunta sendo digitada
     pub llm: Llm,
+    pub sand: Option<Sand>, // resposta longa escrita em areia
+    pub chart: Option<Chart>, // gráfico de barras 3D (a pose dele é `m`)
+    chart_data: Option<crate::chart::Data>, // gráfico esperando o cubo ficar livre
+    long_reply: bool,       // a resposta em andamento é longa
+    cancelled: bool,             // Esc no meio da resposta: descarta o que chegar
+    answer: Option<String>, // resposta esperando o cubo se remontar
+    last_input: Instant,     // última tecla ou mexida de mouse
+    idle_spin: bool,         // voltou a ser cubo por ociosidade: gira até falarem de novo
 }
 
 fn initial_pose() -> Mat {
@@ -66,13 +70,28 @@ impl State {
             morph: Morph::default(),
             typing: None,
             llm: Llm::default(),
+            sand: None,
+            chart: None,
+            chart_data: None,
+            long_reply: false,
+            cancelled: false,
+            answer: None,
+            last_input: now,
+            idle_spin: false,
             mouse: Mouse { pressed: false, last: (0, 0), down: (0, 0), moved: false, last_move: now },
         }
     }
 
     pub fn toggle_pause(&mut self) {
-        self.paused = !self.paused;
+        // girando por ociosidade conta como "rodando": o espaço para
+        self.paused = if self.idle_spin { true } else { !self.paused };
+        self.idle_spin = false;
         self.dirty = true; // atualiza a barra de status
+    }
+
+    /// Alguém mexeu no teclado ou no mouse.
+    pub fn touch(&mut self) {
+        self.last_input = Instant::now();
     }
 
     /// Acumula a rotação automática e a inércia do arraste (todas as etapas).
@@ -83,11 +102,25 @@ impl State {
         if self.morph.step(dt) {
             self.dirty = true;
         }
-        if self.dragging || self.morph.active() {
+        if let Some(s) = self.sand.as_mut() {
+            s.step(dt);
+            self.dirty = true;
+        }
+        if let Some(ch) = self.chart.as_mut().filter(|_| !self.morph.active()) {
+            ch.step(dt); // as barras só crescem depois que as partículas pousam
+            self.dirty = true;
+        }
+        if self.dragging || self.morph.active() || self.sand.is_some() || self.chart.is_some() {
             return; // o cubo fica congelado enquanto vira texto
         }
         // pensando: gira 4× mais rápido, mesmo pausado
-        let auto = if self.llm.busy() { ROTATE_SPEED * 4.0 } else if self.paused { 0.0 } else { ROTATE_SPEED };
+        let auto = if self.llm.busy() {
+            ROTATE_SPEED * 4.0
+        } else if self.paused && !self.idle_spin {
+            0.0
+        } else {
+            ROTATE_SPEED
+        };
         self.pend[0] += (auto * 0.7 + self.vel[0]) * dt;
         self.pend[1] += (auto + self.vel[1]) * dt;
         self.pend[2] += auto * 0.3 * dt;
@@ -134,51 +167,19 @@ impl State {
         self.dirty = true;
     }
 
-    /// Enter: desmancha o cubo em "Hello world", ou desfaz (também no meio do voo).
-    /// Enter: abre a pergunta; com o texto na tela, desfaz (também no meio do voo).
+    /// Enter: abre a próxima pergunta (com o cubo ou com a resposta na tela).
     pub fn on_enter(&mut self) {
         if self.stage < 3 || self.llm.busy() {
             return;
         }
-        if self.morph.active() {
-            self.morph.reverse();
-        } else {
-            self.typing = Some(String::new());
-        }
+        self.typing = Some(String::new());
+        self.idle_spin = false; // voltaram a conversar
         self.dirty = true;
     }
 
-    /// Envia a pergunta digitada; vazia mostra o "Hello world" de sempre.
-    pub fn submit(&mut self, d: &Dims, hd: (usize, usize)) {
-        let q = self.typing.take().unwrap_or_default();
-        if q.trim().is_empty() {
-            self.start_morph(d, hd, HELLO);
-        } else {
-            self.llm.ask(q);
-        }
-        self.dirty = true;
-    }
-
-    /// A resposta chegou? Então o cubo se desmancha nela.
-    pub fn poll_llm(&mut self, d: &Dims, hd: (usize, usize)) {
-        if let Some(answer) = self.llm.poll() {
-            let text = answer.unwrap_or_else(|e| e);
-            self.start_morph(d, hd, &text);
-        }
-    }
-
-    /// Desmancha o cubo em `text`. `hd`: tamanho da imagem da etapa 8
-    /// (lá a amostragem é em pixels reais).
-    fn start_morph(&mut self, d: &Dims, hd: (usize, usize), text: &str) {
-        if self.stage < 3 || self.morph.active() {
-            return;
-        }
-        let sc = Scene::new(&self.m, self.bevel_size());
-        let grid = if self.stage == 8 && self.gfx { (hd.0, hd.1, HD_STEP) } else { (d.bw, d.bh, STEP) };
-        let pr = Proj::new(grid.0.min(grid.1) as f64 * 0.2 * self.zoom, grid.0, grid.1);
-        self.morph = Morph::start(&sc, pr, d, grid, self.scheme, text);
-        self.pend = [0.0; 3];
-        self.vel = [0.0; 2];
+    /// Nova conversa: a LLM esquece tudo (tecla n).
+    pub fn forget(&mut self) {
+        self.llm.forget();
         self.dirty = true;
     }
 

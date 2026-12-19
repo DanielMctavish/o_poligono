@@ -23,7 +23,7 @@ impl Raster {
         let segs = sc
             .outline
             .iter()
-            .map(|(a, b)| Seg::new(pr.project(a), pr.project(b), edge_w))
+            .map(|(a, b)| Seg::new(pr.project(a), pr.project(b), edge_w, (a[2], b[2])))
             .collect();
         Raster { qs: Poly::build(sc, pr), segs, scheme, ss, smooth }
     }
@@ -58,34 +58,48 @@ impl Raster {
         count as f64 / (ss * ss) as f64
     }
 
-    /// Cor final do pixel (x, y) e quanto dele o cubo cobre (0–1).
+    /// Cor final do pixel (x, y) e quanto dele está coberto (0–1). As faces
+    /// que tocam o pixel são compostas da mais próxima para a mais distante:
+    /// com várias caixas (gráfico), a da frente esconde a de trás.
     pub fn pixel(&self, x: usize, y: usize) -> ([f64; 3], f64) {
         let (fx, fy) = (x as f64, y as f64);
         let (cx, cy) = (fx + 0.5, fy + 0.5);
-        let mut acc = [0.0f64; 3];
-        let mut cov = 0.0;
+        let mut hits = [(0.0f64, 0.0f64, [0.0f64; 3]); 8]; // (profundidade, cobertura, cor)
+        let mut n = 0;
         for q in self.qs.iter().filter(|q| q.near(cx, cy, 1.0)) {
             let c = self.coverage(q, fx, fy);
-            if c == 0.0 {
+            if c == 0.0 || n == hits.len() {
                 continue;
             }
             // luz no centro do pixel, no plano exato da face
-            let light = compute_light(&q.point(cx, cy), &q.n);
+            let p = q.point(cx, cy);
+            let light = compute_light(&p, &q.n);
             let rgb = if self.smooth {
                 shade_smooth(light, self.scheme)
             } else {
                 shade_to_rgb(light, self.scheme)
             };
-            for k in 0..3 {
-                acc[k] += rgb[k] * c;
+            // ordem por z decrescente (a câmera está em +z): inserção, poucas faces
+            let mut i = n;
+            while i > 0 && hits[i - 1].0 < p[2] {
+                hits[i] = hits[i - 1];
+                i -= 1;
             }
-            cov += c;
+            hits[i] = (p[2], c, rgb);
+            n += 1;
         }
-
-        let s = if cov > 1.0 { 1.0 / cov } else { 1.0 };
-        let c = cov.min(1.0);
-        let mut rgb: [f64; 3] = std::array::from_fn(|k| acc[k] * s + BG[k] * (1.0 - c));
-        let e = self.segs.iter().map(|g| g.value(cx, cy)).fold(0.0, f64::max) * EDGE_STRENGTH;
+        let (mut acc, mut left) = ([0.0f64; 3], 1.0f64);
+        for &(_, c, rgb) in &hits[..n] {
+            let a = c.min(left);
+            for k in 0..3 {
+                acc[k] += rgb[k] * a;
+            }
+            left -= a;
+        }
+        let mut rgb: [f64; 3] = std::array::from_fn(|k| acc[k] + BG[k] * left);
+        let cov = 1.0 - left;
+        let front = if n > 0 { hits[0].0 } else { f64::NEG_INFINITY };
+        let e = self.segs.iter().map(|g| g.value(cx, cy, front)).fold(0.0, f64::max) * EDGE_STRENGTH;
         if e > 0.0 {
             for v in &mut rgb {
                 *v += (255.0 - *v) * 0.65 * e;

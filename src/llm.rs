@@ -1,127 +1,194 @@
 //! Pergunta à LLM local (servidor do llama.cpp, API compatível com OpenAI).
-//! A requisição roda numa thread própria: a animação nunca trava esperando.
+//! A requisição roda numa thread própria e chega em streaming: o texto cresce
+//! na tela enquanto é escrito, e a animação nunca trava esperando.
 //! Endereço: `O_POLIGONO_LLM` (padrão 127.0.0.1:8080).
+//!
+//! Submódulos: `prompt` (instruções e mensagens), `knowledge` (skills/),
+//! `net` (streaming e ferramentas), `web` (busca e páginas), `text` (BM25,
+//! operadores, HTML), `shell` (o terminal do sistema) e `cli` (`--pergunta`,
+//! para testar sem a tela).
 
-use std::io::{Read, Write};
-use std::net::TcpStream;
+mod cli;
+mod knowledge;
+mod net;
+mod prompt;
+mod shell;
+mod text;
+mod web;
+
+pub use cli::run as cli;
+
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 
-const SYSTEM: &str = "Você é O Polígono, um cubo 3D falante exibido num terminal durante uma \
-apresentação. Responda sempre em português do Brasil, numa frase curta de no máximo 8 palavras, \
-sem emojis, sem markdown e sem aspas.";
-/// O texto vira partículas: respostas longas não cabem na tela.
-const MAX_CHARS: usize = 64;
+/// Trocas (pergunta + resposta) lembradas; as mais antigas saem para caber no contexto.
+const MEMORY: usize = 8;
+/// Respostas longas entram na memória só pelo começo, para caber no contexto.
+const MEMORY_CHARS: usize = 1500;
 
-type Slot = Arc<Mutex<Option<Result<String, String>>>>;
+/// O que a thread de rede vai escrevendo; Sync: o estado vai às threads de desenho.
+#[derive(Default)]
+struct Stream {
+    raw: String,
+    done: bool,
+    err: Option<String>,
+    cancel: bool,
+    notes: Vec<String>, // o que ela fez: lições consultadas, buscas, páginas abertas
+    ask: Option<String>, // comando de terminal esperando a aprovação do usuário
+    answer: Option<bool>, // a aprovação (Enter) ou recusa (Esc)
+}
+type Slot = Arc<Mutex<Stream>>;
 
-/// A resposta chega numa caixa compartilhada (Sync: o estado vai às threads de desenho).
+/// Registra um passo (aparece na barra de status e no `--pergunta`).
+fn note(slot: &Slot, msg: String) {
+    if let Ok(mut s) = slot.lock() {
+        s.notes.push(msg);
+    }
+}
+
+pub enum Poll {
+    Idle,
+    Grew,
+    Done(Result<String, String>),
+}
+
 #[derive(Default)]
 pub struct Llm {
     slot: Option<Slot>,
+    asking: String,                // pergunta em andamento
+    history: Vec<(String, String)>, // conversa até aqui: (pergunta, resposta)
+    pub text: String,              // resposta (limpa) até agora
+    pub notes: Vec<String>,        // passos da resposta em andamento
+    seen: usize,
 }
 
 impl Llm {
-    /// Há uma pergunta esperando resposta?
+    /// Há uma pergunta sendo respondida?
     pub fn busy(&self) -> bool {
         self.slot.is_some()
+    }
+
+    /// Quantas trocas a conversa já tem.
+    pub fn turns(&self) -> usize {
+        self.history.len()
+    }
+
+    /// Esquece a conversa (tecla n).
+    pub fn forget(&mut self) {
+        self.history.clear();
+    }
+
+    /// Interrompe a resposta em andamento (o servidor para ao fechar a conexão).
+    pub fn cancel(&self) {
+        if let Some(Ok(mut s)) = self.slot.as_ref().map(|s| s.lock()) {
+            s.cancel = true;
+        }
+    }
+
+    /// O comando de terminal que espera aprovação, se houver.
+    pub fn pending(&self) -> Option<String> {
+        self.slot.as_ref()?.lock().ok()?.ask.clone()
+    }
+
+    /// Aprova (true) ou recusa o comando pendente.
+    pub fn approve(&self, yes: bool) {
+        if let Some(Ok(mut s)) = self.slot.as_ref().map(|s| s.lock()) {
+            if s.ask.is_some() {
+                s.answer = Some(yes);
+            }
+        }
     }
 
     pub fn ask(&mut self, question: String) {
         let slot: Slot = Arc::default();
         self.slot = Some(slot.clone());
+        let history = self.history.clone();
+        self.asking = question.clone();
+        self.text.clear();
+        self.notes.clear();
+        self.seen = 0;
         thread::spawn(move || {
-            let answer = request(&question);
+            let (messages, sources) = prompt::build(&history, &question);
+            for s in sources {
+                note(&slot, format!("consultou: {s}"));
+            }
+            let result = net::answer(messages, &question, &slot);
             if let Ok(mut s) = slot.lock() {
-                *s = Some(answer);
+                s.err = result.err();
+                s.done = true;
             }
         });
     }
 
-    /// A resposta, se já chegou. Erros voltam como texto curto para exibir.
-    pub fn poll(&mut self) -> Option<Result<String, String>> {
-        let got = self.slot.as_ref()?.lock().map_or(Some(Err("A LLM falhou".into())), |mut s| s.take())?;
+    /// Novidades da resposta: cresceu, terminou, ou nada.
+    pub fn poll(&mut self) -> Poll {
+        let Some(slot) = &self.slot else { return Poll::Idle };
+        let Ok(s) = slot.lock() else {
+            self.slot = None;
+            return Poll::Done(Err("A LLM falhou".into()));
+        };
+        if s.notes.len() != self.notes.len() {
+            self.notes = s.notes.clone();
+        }
+        let grew = s.raw.len() != self.seen;
+        if grew {
+            self.seen = s.raw.len();
+            self.text = clean(&s.raw);
+        }
+        if !s.done {
+            return if grew { Poll::Grew } else { Poll::Idle };
+        }
+        let err = s.err.clone();
+        drop(s);
         self.slot = None;
-        Some(got)
-    }
-}
-
-fn request(question: &str) -> Result<String, String> {
-    let addr = std::env::var("O_POLIGONO_LLM").unwrap_or_else(|_| "127.0.0.1:8080".into());
-    let body = serde_json::json!({
-        "messages": [
-            { "role": "system", "content": SYSTEM },
-            { "role": "user", "content": format!("{question} /no_think") },
-        ],
-        "max_tokens": 96,
-        "temperature": 0.7,
-        "chat_template_kwargs": { "enable_thinking": false },
-    })
-    .to_string();
-
-    let mut s = TcpStream::connect(&addr).map_err(|_| "LLM desligada".to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(180))).ok();
-    write!(
-        s,
-        "POST /v1/chat/completions HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
-    .map_err(|_| "LLM desligada".to_string())?;
-    let mut raw = Vec::new();
-    s.read_to_end(&mut raw).map_err(|_| "LLM sem resposta".to_string())?;
-
-    let raw = String::from_utf8_lossy(&raw);
-    let (head, body) = raw.split_once("\r\n\r\n").ok_or("Resposta estranha")?;
-    let status = head.split_whitespace().nth(1).unwrap_or("");
-    match status {
-        "200" => {}
-        "503" => return Err("LLM carregando, tente de novo".into()),
-        other => return Err(format!("LLM erro {other}")),
-    }
-    let body = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-        dechunk(body)
-    } else {
-        body.to_string()
-    };
-    let v: serde_json::Value = serde_json::from_str(&body).map_err(|_| "Resposta estranha".to_string())?;
-    let text = v["choices"][0]["message"]["content"].as_str().ok_or("Resposta vazia")?;
-    Ok(clean(text))
-}
-
-/// Junta um corpo HTTP "chunked".
-fn dechunk(mut s: &str) -> String {
-    let mut out = String::new();
-    while let Some((size, rest)) = s.split_once("\r\n") {
-        let n = usize::from_str_radix(size.trim(), 16).unwrap_or(0);
-        if n == 0 || rest.len() < n {
-            break;
+        match err {
+            Some(e) if self.text.is_empty() => Poll::Done(Err(e)),
+            _ if self.text.is_empty() => Poll::Done(Err("Resposta vazia".into())),
+            _ => {
+                let mut kept: String = self.text.chars().take(MEMORY_CHARS).collect();
+                if kept.len() < self.text.len() {
+                    kept.push_str(" [...]");
+                }
+                self.history.push((std::mem::take(&mut self.asking), kept));
+                let extra = self.history.len().saturating_sub(MEMORY);
+                self.history.drain(..extra);
+                Poll::Done(Ok(self.text.clone()))
+            }
         }
-        out.push_str(&rest[..n]);
-        s = rest[n..].trim_start_matches("\r\n");
     }
-    out
 }
 
-/// Tira o "pensamento", markdown e quebras; corta em MAX_CHARS sem partir palavra.
+/// O texto depois do "pensamento" do Qwen3 (vazio enquanto ele pensa).
+fn strip_think(text: &str) -> &str {
+    match (text.find("<think>"), text.find("</think>")) {
+        (_, Some(i)) => &text[i + "</think>".len()..],
+        (Some(_), None) => "",
+        _ => text,
+    }
+}
+
+/// Tira o pensamento e o markdown do texto corrido; os blocos de código
+/// (entre ```) ficam intactos, com o recuo, para a areia desenhar.
 fn clean(text: &str) -> String {
-    let text = match text.find("</think>") {
-        Some(i) => &text[i + "</think>".len()..],
-        None => text,
-    };
-    let plain: String = text.chars().filter(|c| !matches!(c, '*' | '#' | '`' | '_' | '“' | '”')).collect();
-    let words: Vec<&str> = plain.split_whitespace().collect();
     let mut out = String::new();
-    for w in words {
-        if out.chars().count() + w.chars().count() + 1 > MAX_CHARS {
-            out.push_str("...");
-            break;
+    let mut code = false;
+    let text = strip_think(text);
+    // uma cerca ainda chegando ("`", "``") não vira texto: espera completar
+    let open = text.rsplit('\n').next().map(str::trim_start).unwrap_or("");
+    let text = if !open.is_empty() && open.len() < 3 && "```".starts_with(open) { &text[..text.len() - open.len()] } else { text };
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            code = !code;
+            out.push_str("```\n");
+            continue;
         }
-        if !out.is_empty() {
-            out.push(' ');
+        if code {
+            out.push_str(line);
+        } else {
+            let t = line.trim_start().trim_start_matches('#').trim_start();
+            out.extend(t.chars().filter(|c| !matches!(c, '*' | '`' | '“' | '”')));
         }
-        out.push_str(w);
+        out.push('\n');
     }
-    if out.is_empty() { "...".into() } else { out }
+    out.trim().to_string()
 }

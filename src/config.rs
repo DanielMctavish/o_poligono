@@ -53,6 +53,12 @@ pub const MIN_ROWS: usize = 12;
 
 pub const DEFAULT_STAGE: usize = 1;
 pub const START_PAUSED: bool = true; // começa parado; espaço dá a partida
+/// Segundos sem interação com a resposta na tela até o Polígono voltar a ser cubo (e girar).
+pub const IDLE_SECS: u64 = 7;
+/// Com um texto longo aberto, espera mais antes de voltar ao cubo (tempo de ler).
+pub const READ_IDLE_SECS: u64 = 60;
+/// Com um gráfico na tela, espera isto antes de voltar ao cubo.
+pub const CHART_IDLE_SECS: u64 = 30;
 pub const STAGES: [&str; 8] = [
     "Vértices",
     "Mais pontos (arestas)",

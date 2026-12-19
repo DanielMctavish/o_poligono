@@ -1,10 +1,10 @@
 //! O Polígono — o cubo em etapas, no terminal. Uso: `./poligono [etapa]`.
-//! Etapas: 1 vértices · 2 arestas · 3 pontos com luz · 4 animação · 5 luz suave
-//! · 6 faces densas · 7 bordas suaves · 8 alta definição (Ghostty/Kitty). Abre na 1, parado.
-//! Teclas: 1–8 etapa · espaço pausa · c cor · b chanfro · +/- zoom · m threads · q sai.
-//! Mouse: arrasta gira · scroll zoom · clique troca a cor. Enter (3+): pergunte à LLM.
+//! Etapas: 1 vértices · 2 arestas · 3–5 pontos com luz · 6 faces · 7 bordas suaves · 8 alta
+//! definição (Ghostty/Kitty). Abre na 1, parado. Teclas: 1–8 etapa · espaço pausa · c cor
+//! · b chanfro · +/- zoom · m threads · q sai · mouse gira/zoom · Enter (3+): pergunte à LLM.
 
 mod canvas;
+mod chart;
 mod config;
 mod font;
 mod geometry;
@@ -15,6 +15,7 @@ mod llm;
 mod math;
 mod mesh;
 mod morph;
+mod sand;
 mod render;
 mod state;
 mod term;
@@ -44,7 +45,6 @@ fn run(stage: usize) -> io::Result<()> {
     let mut frame = String::new();
     let mut out = io::stdout();
     let period = Duration::from_millis(1000 / FPS);
-
     loop {
         let deadline = Instant::now() + period;
         input::tick(&mut st, &buf);
@@ -80,11 +80,11 @@ fn run(stage: usize) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
-    let stage = std::env::args()
-        .skip(1)
-        .find_map(|a| a.parse::<usize>().ok().filter(|n| (1..=STAGES.len()).contains(n)))
-        .unwrap_or(DEFAULT_STAGE);
-
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--pergunta") {
+        return llm::cli(&args[1..].join(" ")); // sem tela: para testar e treinar
+    }
+    let stage = args.iter().find_map(|a| a.parse().ok().filter(|n| (1..=STAGES.len()).contains(n))).unwrap_or(DEFAULT_STAGE);
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         term::restore_terminal();

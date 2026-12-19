@@ -1,0 +1,136 @@
+//! O que o Polígono recebe antes da pergunta: quem ele é, como responder,
+//! as ferramentas de web, o material de consulta (skills/) e a conversa.
+
+use serde_json::{json, Value};
+
+use super::knowledge;
+
+const SYSTEM: &str = "Você é O Polígono, um cubo 3D falante exibido num terminal durante uma \
+apresentação. Responda sempre em português do Brasil, sem emojis. Por padrão, em conversa \
+casual, responda numa frase curta de no máximo 8 palavras, sem aspas e sem markdown. Quando \
+pedirem um texto longo (redação, história, artigo, explicação detalhada), escreva o texto \
+completo no tamanho pedido, em parágrafos separados por linha em branco, sem encurtar e sem \
+parar antes do fim. Perguntas técnicas (programação, Rust, computação, internet) merecem \
+resposta completa e correta, do tamanho necessário: explique em texto corrido e mostre o código \
+em blocos ```rust (ou a linguagem certa), com recuo de 4 espaços por nível e linhas de até 80 \
+colunas; fora dos blocos de código não use markdown (nada de **, # ou listas com *). \
+Quando pedirem um gráfico, responda SOMENTE com um JSON neste formato, sem nenhum texto antes \
+ou depois: {\"grafico\":{\"titulo\":\"Produção por colaborador\",\"unidade\":\"R$\",\
+\"barras\":[{\"nome\":\"Ana\",\"valor\":12500},{\"nome\":\"Bruno\",\"valor\":9800}]}}. \
+Use de 2 a 8 barras, nomes curtos, valores numéricos na unidade pedida (R$, %, kg, horas, \
+peças...) e títulos curtos. Se não derem os números, invente valores plausíveis.";
+
+const TOOLS: &str = "Você tem acesso real à internet pelas ferramentas buscar (consulta) e \
+abrir (url). Na consulta use poucas palavras-chave e operadores quando ajudarem: \"frase \
+exata\", -palavra (excluir), A OR B (alternativas), site:dominio.com, intitle:palavra. Escreva \
+a consulta no idioma em que as melhores fontes estão (tecnologia costuma ser em inglês). Seu \
+conhecimento parou em 2024 e hoje é {hoje}: tudo que pode ter mudado desde então (versão mais \
+recente, lançamentos, notícias, preços, cotações, clima, quem ocupa um cargo, resultados, datas \
+de eventos) você OBRIGATORIAMENTE busca antes de responder, mesmo que ache que sabe. Também \
+busque dados específicos que você não sabe com certeza. Nunca cite uma fonte que você não \
+recebeu de uma ferramenta. Em conversa casual e no que é estável e você sabe bem, responda \
+direto. Com os resultados, responda à pergunta original e termine citando as fontes pelo \
+domínio (ex.: fonte: rust-lang.org). Se não bastarem, busque de novo com outros termos (no \
+máximo 3 vezes por pergunta).";
+
+const TERMINAL: &str = "Você também controla o terminal do sistema do usuário (macOS, zsh) \
+pela ferramenta terminal: use quando ele pedir algo que se resolve com comandos (ver ou mexer \
+em arquivos e pastas, processos, git, cargo, instalar ou rodar programas, informações do \
+sistema). Se a tarefa precisa de vários comandos, chame a ferramenta de novo logo depois de \
+ler cada saída, até terminar: nunca escreva \"agora vou fazer X\" sem fazer, prefira um comando \
+que já resolva tudo (pipes, sort, head). O sistema mostra cada comando ao usuário e ele aprova \
+ou recusa: não peça confirmação em texto, chame a ferramenta direto. Nunca rode nada \
+destrutivo (rm -rf, sudo, apagar ou sobrescrever arquivos, formatar, matar processos) a menos \
+que ele tenha pedido exatamente isso. No fim, responda com o resultado em poucas linhas; se ele \
+pediu a saída, mostre-a num bloco ```.";
+
+/// Quem criou o Polígono. `{prog}` e `{tech}` são os anos de experiência, contados
+/// a partir do ano atual (o ano corrente conta).
+const CREATOR: &str = "Sobre o seu criador: você foi criado por Daniel Mctavish, também \
+chamado Daniel Arruda. Ele é desenvolvedor web, pesquisador, entusiasta de hardware, gamer e \
+músico, guitarrista e pianista. Na música gosta de blues, de Celine Dion, de funk e soul \
+americanos, de folk e da cultura musical europeia; acha sertanejo horroroso. É contra frontend \
+e ama backend. Gosta de tecnologia e estuda inteligência artificial constantemente. Tem mais de \
+{tech} anos de experiência com tecnologia e {prog} anos com programação hardcore. É \
+heterossexual, gosta de mulher e prefere morenas a loiras. É ciclista de mountain bike e detesta \
+andar de ônibus: vai andando, mas de ônibus não vai. Sonha em conhecer Viena, se o mundo não \
+acabar. Só fale do seu criador quando perguntarem, e dê detalhes só na medida do que for \
+perguntado: quem te criou responde-se com o nome, sem listar o resto.";
+
+/// Contexto do servidor (tokens) e a conta aproximada de caracteres por token.
+pub const CTX: usize = 8192;
+pub const CHARS_PER_TOKEN: usize = 3;
+/// Quanto do contexto a entrada pode ocupar antes de esquecer as trocas mais antigas.
+const INPUT_BUDGET: usize = 4200 * CHARS_PER_TOKEN;
+
+/// A web pode ser desligada com `O_POLIGONO_WEB=off`.
+pub fn web_enabled() -> bool {
+    std::env::var("O_POLIGONO_WEB").map_or(true, |v| v != "off")
+}
+
+fn system(material: &str) -> String {
+    let year = current_year();
+    let creator = CREATOR.replace("{prog}", &(year - 2018).to_string()).replace("{tech}", &(year - 2014).to_string());
+    let mut s = format!("{SYSTEM} {creator}");
+    if super::shell::mode() != super::shell::Mode::Off {
+        s.push_str("\n\n");
+        s.push_str(TERMINAL);
+    }
+    if web_enabled() {
+        s.push_str("\n\n");
+        s.push_str(&TOOLS.replace("{hoje}", &today()));
+    }
+    if !material.is_empty() {
+        s.push_str("\n\nMATERIAL DE CONSULTA (reforço do seu conhecimento; quando for relevante, \
+                    prefira-o ao que você lembra):\n");
+        s.push_str(material);
+    }
+    s
+}
+
+/// Mensagens para a pergunta nova e as fontes consultadas em skills/.
+/// Se passar do orçamento, as trocas mais antigas ficam de fora.
+pub fn build(history: &[(String, String)], question: &str) -> (Vec<Value>, Vec<String>) {
+    let (material, sources) = knowledge::consult(question);
+    let sys = system(&material);
+    let mut used = sys.len() + question.len();
+    let mut keep = 0;
+    for (q, a) in history.iter().rev() {
+        if used + q.len() + a.len() > INPUT_BUDGET {
+            break;
+        }
+        used += q.len() + a.len();
+        keep += 1;
+    }
+    let mut m = vec![json!({ "role": "system", "content": sys })];
+    for (q, a) in &history[history.len() - keep..] {
+        m.push(json!({ "role": "user", "content": q }));
+        m.push(json!({ "role": "assistant", "content": a }));
+    }
+    m.push(json!({ "role": "user", "content": format!("{question} /no_think") }));
+    (m, sources)
+}
+
+fn current_year() -> i64 {
+    civil().0
+}
+
+/// Data de hoje, dd/mm/aaaa.
+fn today() -> String {
+    let (y, m, d) = civil();
+    format!("{d:02}/{m:02}/{y}")
+}
+
+/// Data atual (UTC), sem dependências: conversão de dias para data civil.
+fn civil() -> (i64, i64, i64) {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    (yoe + era * 400 + (month <= 2) as i64, month, day)
+}

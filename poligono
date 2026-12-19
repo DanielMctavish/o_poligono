@@ -11,10 +11,20 @@ set -euo pipefail
 cd "$(dirname "$0")"
 cargo build --release --quiet
 
-SERVER=llm/llama.cpp/build/bin/llama-server
 MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
+SERVER=llm/llama.cpp/build/bin/llama-server           # Metal
+VK_SERVER=llm/llama.cpp/build-vulkan/bin/llama-server # Vulkan (MoltenVK)
+VK_SDK=$PWD/llm/vulkan-sdk
+# usa o Vulkan se ele foi compilado; O_POLIGONO_BACKEND=metal força o Metal.
+# Driver: o MoltenVK que vem no SDK (o KosmicKrisp do SDK é só para Apple Silicon).
+if [[ -x $VK_SERVER && ${O_POLIGONO_BACKEND:-vulkan} == vulkan ]]; then
+  SERVER=$VK_SERVER
+  export VK_ICD_FILENAMES=$VK_SDK/Applications/vkcube.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json
+  export DYLD_LIBRARY_PATH=$VK_SDK/macOS/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
+  export DYLD_FRAMEWORK_PATH=$VK_SDK/macOS/lib${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}
+fi
 if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/null; then
-  "$SERVER" -m "$MODEL" --port 8080 -c 4096 -ngl "${O_POLIGONO_NGL:-99}" --jinja \
+  "$SERVER" -m "$MODEL" --port 8080 -c 8192 -np 1 -ngl "${O_POLIGONO_NGL:-99}" --jinja \
     >llm/server.log 2>&1 &
   trap 'kill $! 2>/dev/null' EXIT
 fi

@@ -68,6 +68,10 @@ pub fn compose(st: &State, b: &Buffers, threads: usize, out: &mut String) {
         for (i, l) in b.lines.iter().enumerate() {
             let _ = write!(out, "\x1b[{};1H{}", i + 2, l);
         }
+        for (row, col, text, [r, g, bl]) in &b.notes {
+            let text: String = text.chars().take(d.wi - col).collect();
+            let _ = write!(out, "\x1b[{};{}H\x1b[1;38;2;{r};{g};{bl}m{text}\x1b[0m", row + 2, col + 2);
+        }
     }
     let _ = write!(out, "\x1b[{};1H└", d.hi + 2);
     push_repeat(out, '─', d.wi);
@@ -79,17 +83,43 @@ pub fn compose(st: &State, b: &Buffers, threads: usize, out: &mut String) {
 }
 
 fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
+    if let Some(cmd) = st.llm.pending() {
+        let line = format!(" ⚠ o Polígono quer executar no terminal:  {cmd}   (Enter executa · Esc recusa)");
+        return push_padded(out, &line, d.cols);
+    }
     if let Some(q) = &st.typing {
-        let line = format!(" › pergunte ao Polígono: {q}█   (Enter envia · vazio = Hello world · Esc cancela)");
+        let memory = match st.llm.turns() {
+            0 => String::new(),
+            n => format!(" [lembra {n}]"),
+        };
+        let line = format!(" › pergunte ao Polígono{memory}: {q}█   (Enter envia · Esc cancela · n nova conversa)");
+        return push_padded(out, &line, d.cols);
+    }
+    if let Some(ch) = st.chart.as_ref().filter(|c| c.showing()) {
+        let line = format!(" gráfico: {} │ arrasta gira · scroll zoom · enter pergunta · esc volta ao cubo · q sai", ch.title);
+        return push_padded(out, &line, d.cols);
+    }
+    if let Some(s) = &st.sand {
+        let (a, z, n) = s.position();
+        let now = if !s.finished() { "escrevendo em areia…" } else { "pronto" };
+        let esc = if st.llm.busy() { "esc interrompe" } else { "esc volta ao cubo" };
+        let line = format!(
+            " {} palavras · linhas {a}–{z} de {n} · {now} │ ↑↓ PgUp PgDn Home End scroll rolam · enter pergunta · {esc} · q sai",
+            s.words()
+        );
         return push_padded(out, &line, d.cols);
     }
     let mode = if st.parallel { format!("{threads} threads") } else { "1 thread".to_string() };
     let note = if st.stage == 8 && !st.gfx { " (terminal sem imagens: mostrando a 7)" } else { "" };
     let bevel = if st.stage >= 7 { format!(" · chanfro {:.0}%", st.bevel_size() * 100.0) } else { String::new() };
     let bevel = if st.paused { format!("{bevel} · pausado") } else { bevel };
-    let bevel = if st.llm.busy() { format!("{bevel} · pensando…") } else { bevel };
+    let bevel = match st.llm.notes.last().filter(|_| st.llm.busy()) {
+        Some(n) => format!("{bevel} · {n}…"),
+        None if st.llm.busy() => format!("{bevel} · pensando…"),
+        None => bevel,
+    };
     let status = format!(
-        " {}/{} {}{}{} │ {:.1} ms · {} │ 1-{} etapas · arrasta · scroll · espaço pausa · c cor · b chanfro · enter pergunta · +/- zoom · m threads · q sai",
+        " {}/{} {}{}{} │ {:.1} ms · {} │ 1-{} etapas · arrasta · scroll · espaço pausa · c cor · b chanfro · enter pergunta · esc volta · n nova conversa · +/- zoom · m threads · q sai",
         st.stage,
         STAGES.len(),
         STAGES[st.stage - 1],
