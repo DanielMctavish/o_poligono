@@ -9,36 +9,57 @@
 # sozinho sempre que o código mudar. Se a LLM local estiver instalada (llm/ ou
 # um llama-server no PATH), sobe o servidor do modelo e o desliga ao sair.
 #   O_POLIGONO_NGL=0 ./poligono 8     # roda o modelo na CPU/RAM em vez da placa
+# No Linux, a LLM se instala com  ./instalar-llm  (llama.cpp + o modelo).
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# O Polígono conversa enquanto prepara as coisas (letra por letra, num terminal).
+fala() {
+  local text="$*" i
+  if [[ -t 1 ]]; then
+    printf '\033[1;36m◆ Polígono:\033[0m '
+    for (( i = 0; i < ${#text}; i++ )); do printf '%s' "${text:i:1}"; sleep 0.012; done
+    printf '\n'
+  else
+    printf '◆ Polígono: %s\n' "$text"
+  fi
+}
 pergunta() { # pergunta [S/n]; sem terminal (script), responde não
   local r
   [[ -t 0 ]] || return 1
-  read -r -p "$1 [S/n] " r
+  read -r -p "   $1 [S/n] " r
   [[ ! ${r:-s} =~ ^[nN] ]]
+}
+OI=0
+oi() { # a apresentação, só uma vez e só se houver algo a preparar
+  (( OI )) && return; OI=1
+  fala "Oi! Eu sou o Polígono. Antes de abrir, preciso arrumar umas coisas por aqui."
 }
 
 # --- Rust ---------------------------------------------------------------
 [[ -f $HOME/.cargo/env ]] && ! command -v cargo >/dev/null 2>&1 && source "$HOME/.cargo/env"
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "O Polígono é escrito em Rust, e o Rust não está instalado."
-  if ! pergunta "Instalar agora com o instalador oficial (https://rustup.rs)?"; then
-    echo "Sem o Rust não dá para compilar. Instale em https://rustup.rs e rode ./poligono de novo."
+  oi
+  fala "Ainda não tem Rust no seu sistema. É a linguagem em que eu fui escrito: sem ela eu não consigo me montar."
+  if ! pergunta "Posso instalar pra você? (instalador oficial, rustup.rs; não precisa de senha)"; then
+    fala "Tudo bem. Quando quiser, instale em https://rustup.rs e me chame de novo com ./poligono."
     exit 1
   fi
   if ! command -v curl >/dev/null 2>&1; then
-    echo "Falta o curl para baixar o instalador. Instale o curl (ex.: sudo apt install curl) e rode de novo."
+    fala "Pra baixar o instalador eu preciso do curl, e ele não está aqui. Instale o curl (ex.: sudo apt install curl) e me chame de novo."
     exit 1
   fi
+  fala "Instalando o Rust..."
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
   source "$HOME/.cargo/env"
+  fala "Pronto, Rust instalado!"
 fi
 
 # --- compilador C (o Rust usa o do sistema para gerar o programa) ----------
 if ! command -v cc >/dev/null 2>&1; then
+  oi
   if [[ $(uname) == Darwin ]]; then
-    echo "Falta o compilador da Apple. Rode:  xcode-select --install   e depois ./poligono de novo."
+    fala "Falta o compilador da Apple. Rode  xcode-select --install  e me chame de novo."
     exit 1
   fi
   if command -v apt-get >/dev/null; then cmd="sudo apt-get install -y build-essential"
@@ -47,17 +68,23 @@ if ! command -v cc >/dev/null 2>&1; then
   elif command -v zypper >/dev/null; then cmd="sudo zypper install -y gcc"
   else cmd=""; fi
   if [[ -z $cmd ]]; then
-    echo "Falta um compilador C (gcc ou clang). Instale pelo gerenciador de pacotes e rode de novo."
+    fala "Falta um compilador C (gcc ou clang) e não reconheci o gerenciador de pacotes. Instale um e me chame de novo."
     exit 1
   fi
-  echo "Falta o compilador C que o Rust usa."
-  if ! pergunta "Instalar com:  $cmd ?"; then
-    echo "Instale com:  $cmd   e rode ./poligono de novo."
+  fala "Também falta o compilador C, que o Rust usa pra gerar o programa."
+  if ! pergunta "Posso instalar com  $cmd ? (vai pedir sua senha)"; then
+    fala "Sem problema. Instale com  $cmd  e me chame de novo."
     exit 1
   fi
   $cmd
+  fala "Compilador instalado."
 fi
 
+if [[ ! -x target/release/o-poligono ]]; then
+  oi
+  fala "Agora vou me compilar. Na primeira vez leva alguns minutos; depois é rapidinho."
+  cargo build --release
+fi
 cargo build --release --quiet
 
 # --- a LLM local -----------------------------------------------------------
@@ -78,11 +105,22 @@ elif [[ ! -x $SERVER ]] && command -v llama-server >/dev/null 2>&1; then
   SERVER=$(command -v llama-server) # Linux: o llama.cpp instalado no sistema (Vulkan ou ROCm, nativos)
 fi
 if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/null; then
-  "$SERVER" -m "$MODEL" --port 8080 -c 8192 -np 1 -ngl "${O_POLIGONO_NGL:-99}" --jinja \
+  # quanto do modelo vai para a placa: O_POLIGONO_NGL, ou o que o ./instalar-llm mediu (llm/ngl)
+  NGL=${O_POLIGONO_NGL:-$(cat llm/ngl 2>/dev/null || echo 99)}
+  "$SERVER" -m "$MODEL" --port 8080 -c 8192 -np 1 -ngl "$NGL" --jinja \
     >llm/server.log 2>&1 &
   trap 'kill $! 2>/dev/null' EXIT
 elif [[ ! -f $MODEL ]]; then
-  echo "(LLM local não instalada: o cubo funciona, mas as perguntas precisam do modelo em $MODEL e do llama-server.)" >&2
+  oi
+  fala "Pra conversar eu preciso do meu cérebro: a LLM (o modelo Qwen3-8B, uns 5 GB) e o programa que roda ela."
+  if [[ $(uname) == Linux ]] && pergunta "Vamos baixar e instalar agora? (leva de 10 a 30 minutos, depende da internet)"; then
+    O_POLIGONO_DE_DENTRO=1 ./instalar-llm && exec ./poligono "$@" # instalou: recomeça, já com a LLM
+    fala "A instalação não terminou. O cubo abre mesmo assim; quando quiser, rode ./instalar-llm."
+  elif [[ $(uname) == Linux ]]; then
+    fala "Combinado. O cubo abre, mas sem a LLM eu não respondo perguntas. Quando quiser:  ./instalar-llm"
+  else
+    fala "Ela não está em $MODEL. O cubo abre, mas sem ela eu não respondo perguntas."
+  fi
   sleep 1
 fi
 

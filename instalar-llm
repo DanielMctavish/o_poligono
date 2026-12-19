@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Instala a LLM local do Polígono no Linux: o llama.cpp (servidor do modelo)
+# compilado para a sua placa de vídeo e o modelo Qwen3-8B (≈ 5 GB).
+#
+#   ./instalar-llm            faz tudo o que falta, perguntando antes de instalar pacotes
+#   ./instalar-llm --cpu      compila sem a placa de vídeo (mais lento, mas roda em qualquer máquina)
+#
+# Pode rodar de novo à vontade: o que já está pronto é pulado, e um download
+# interrompido continua de onde parou. Depois é só ./poligono.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+MODEL_URL=https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf
+MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
+MODEL_SHA=d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785
+MODEL_SIZE=5027783488
+LLAMA=llm/llama.cpp
+SERVER=$LLAMA/build/bin/llama-server
+CPU=0
+[[ ${1:-} == --cpu ]] && CPU=1
+
+etapa() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+ok() { printf '   \033[32m✓\033[0m %s\n' "$*"; }
+aviso() { printf '   \033[33m!\033[0m %s\n' "$*"; }
+pergunta() { # [S/n]; sem terminal, responde não
+  local r
+  [[ -t 0 ]] || return 1
+  read -r -p "   $1 [S/n] " r
+  [[ ! ${r:-s} =~ ^[nN] ]]
+}
+
+if [[ $(uname) != Linux ]]; then
+  echo "Este instalador é para Linux. No macOS a LLM fica em llm/ (veja o ./poligono)."
+  exit 1
+fi
+
+# --- 1. a máquina ----------------------------------------------------------
+etapa "1/5 Conferindo a máquina"
+GPU=nenhuma; VRAM=0
+for d in /sys/class/drm/card[0-9]*/device; do
+  case $(cat "$d/vendor" 2>/dev/null) in
+    0x1002) GPU=AMD; VRAM=$(( $(cat "$d/mem_info_vram_total" 2>/dev/null || echo 0) / 1048576 )) ;;
+    0x10de) GPU=NVIDIA ;;
+    0x8086) [[ $GPU == nenhuma ]] && GPU=Intel ;;
+  esac
+  [[ $GPU == AMD || $GPU == NVIDIA ]] && break
+done
+if [[ $GPU == NVIDIA ]] && command -v nvidia-smi >/dev/null; then
+  VRAM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1 | tr -d ' ')
+fi
+RAM=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 ))
+FREE=$(( $(df -Pk . | awk 'NR==2 {print $4}') / 1024 ))
+if (( VRAM > 0 )); then ok "placa de vídeo: $GPU ($VRAM MB de memória)"; else ok "placa de vídeo: $GPU"; fi
+ok "memória RAM: ${RAM} MB · espaço livre aqui: ${FREE} MB"
+if [[ $GPU == nenhuma || $GPU == Intel ]] && [[ $CPU == 0 ]]; then
+  aviso "sem placa AMD ou NVIDIA: vou compilar para a CPU (funciona, mas responde mais devagar)"
+  CPU=1
+fi
+if (( RAM < 8000 )); then
+  aviso "menos de 8 GB de RAM: o modelo de 5 GB pode deixar a máquina lenta"
+fi
+if [[ ! -f $MODEL ]] && (( FREE < 6500 )); then
+  echo "   Falta espaço: o modelo precisa de uns 6 GB livres nesta pasta."
+  exit 1
+fi
+
+# --- 2. pacotes ------------------------------------------------------------
+etapa "2/5 Ferramentas para compilar"
+if command -v apt-get >/dev/null; then
+  PKGS="git cmake build-essential curl"; VK="libvulkan-dev glslc mesa-vulkan-drivers vulkan-tools"
+  INSTALL="sudo apt-get install -y"; UPDATE="sudo apt-get update"
+elif command -v dnf >/dev/null; then
+  PKGS="git cmake gcc-c++ curl"; VK="vulkan-headers vulkan-loader-devel glslc mesa-vulkan-drivers vulkan-tools"
+  INSTALL="sudo dnf install -y"; UPDATE=""
+elif command -v pacman >/dev/null; then
+  PKGS="git cmake base-devel curl"; VK="vulkan-headers vulkan-icd-loader shaderc vulkan-tools"
+  [[ $GPU == AMD ]] && VK="$VK vulkan-radeon"
+  INSTALL="sudo pacman -S --needed --noconfirm"; UPDATE=""
+elif command -v zypper >/dev/null; then
+  PKGS="git cmake gcc-c++ curl"; VK="vulkan-devel shaderc libvulkan_radeon vulkan-tools"
+  INSTALL="sudo zypper install -y"; UPDATE=""
+else
+  PKGS=""; VK=""; INSTALL=""
+fi
+need=()
+for t in git cmake curl c++; do command -v $t >/dev/null || need+=("$t"); done
+[[ $CPU == 0 ]] && ! command -v glslc >/dev/null && need+=("glslc (Vulkan)")
+if (( ${#need[@]} == 0 )); then
+  ok "já está tudo instalado"
+elif [[ -z $INSTALL ]]; then
+  echo "   Faltam: ${need[*]}. Instale pelo gerenciador de pacotes da sua distro e rode de novo."
+  exit 1
+else
+  all="$PKGS"; [[ $CPU == 0 ]] && all="$all $VK"
+  echo "   Faltam: ${need[*]}"
+  if ! pergunta "Instalar com:  $INSTALL $all ?"; then
+    echo "   Instale com:  $INSTALL $all   e rode ./instalar-llm de novo."
+    exit 1
+  fi
+  [[ -n ${UPDATE:-} ]] && $UPDATE
+  $INSTALL $all
+  ok "pacotes instalados"
+fi
+
+# --- 3. llama.cpp ----------------------------------------------------------
+etapa "3/5 llama.cpp (o servidor do modelo)"
+if [[ -x $SERVER ]]; then
+  ok "já compilado: $SERVER"
+else
+  mkdir -p llm
+  if [[ ! -d $LLAMA/.git ]]; then
+    git clone --depth 1 https://github.com/ggml-org/llama.cpp "$LLAMA"
+  fi
+  flags=(-DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF)
+  [[ $CPU == 0 ]] && flags+=(-DGGML_VULKAN=ON)
+  echo "   compilando ($([[ $CPU == 0 ]] && echo "Vulkan, para a $GPU" || echo CPU)); leva alguns minutos..."
+  if ! { cmake -S "$LLAMA" -B "$LLAMA/build" "${flags[@]}" >llm/build.log 2>&1 &&
+         cmake --build "$LLAMA/build" --target llama-server -j"$(nproc)" >>llm/build.log 2>&1; }; then
+    if [[ $CPU == 0 ]] && pergunta "A compilação com Vulkan falhou (detalhes em llm/build.log). Compilar para a CPU?"; then
+      rm -rf "$LLAMA/build"
+      cmake -S "$LLAMA" -B "$LLAMA/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF >llm/build.log 2>&1
+      cmake --build "$LLAMA/build" --target llama-server -j"$(nproc)" >>llm/build.log 2>&1
+      CPU=1
+    else
+      echo "   A compilação falhou. As últimas linhas de llm/build.log:"; tail -15 llm/build.log
+      exit 1
+    fi
+  fi
+  ok "compilado: $SERVER"
+fi
+
+# --- 4. o modelo -----------------------------------------------------------
+etapa "4/5 O modelo Qwen3-8B (≈ 5 GB, do Hugging Face)"
+mkdir -p llm/models
+if [[ -f $MODEL && $(stat -c %s "$MODEL") == "$MODEL_SIZE" ]]; then
+  ok "já baixado: $MODEL"
+else
+  echo "   baixando (se cair, rode de novo: continua de onde parou)"
+  have=$(stat -c %s "$MODEL.part" 2>/dev/null || echo 0)
+  (( have == MODEL_SIZE )) || curl -L --fail --progress-bar -C - -A "OPoligono/0.1 (assistente de terminal, uso pessoal)" -o "$MODEL.part" "$MODEL_URL"
+  echo "   conferindo o arquivo (sha256)..."
+  if [[ $(sha256sum "$MODEL.part" | cut -d' ' -f1) != "$MODEL_SHA" ]]; then
+    echo "   O arquivo veio diferente do publicado (corrompido?). Apague $MODEL.part e rode de novo."
+    exit 1
+  fi
+  mv "$MODEL.part" "$MODEL"
+  ok "baixado e conferido: $MODEL"
+fi
+
+# --- 5. quanto do modelo vai para a placa ----------------------------------
+etapa "5/5 Ajuste para a sua placa"
+if [[ $CPU == 1 ]]; then
+  echo 0 >llm/ngl
+  ok "modelo na CPU/RAM (llm/ngl = 0)"
+elif (( VRAM > 0 && VRAM < 7500 )); then
+  # o modelo inteiro (37 camadas) com o contexto pede uns 7 GB; com menos, parte fica na RAM
+  layers=$(( (VRAM - 1500) * 37 / 5500 )); (( layers < 0 )) && layers=0
+  echo "$layers" >llm/ngl
+  aviso "${VRAM} MB de memória na placa: $layers de 37 camadas na placa, o resto na RAM (llm/ngl = $layers)"
+else
+  echo 99 >llm/ngl
+  ok "o modelo inteiro na placa (llm/ngl = 99)"
+fi
+
+echo
+if [[ -n ${O_POLIGONO_DE_DENTRO:-} ]]; then
+  printf '\033[1;36m◆ Polígono:\033[0m Pronto, agora eu consigo pensar! Abrindo...\n'
+  sleep 1
+else
+  echo "Pronto. Rode ./poligono e pergunte alguma coisa (Enter abre a pergunta)."
+fi
