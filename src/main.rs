@@ -81,8 +81,8 @@ fn run(stage: usize) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "--pergunta") {
-        return llm::cli(&args[1..].join(" ")); // sem tela: para testar e treinar
+    if let Some(flag) = args.first().filter(|a| ["--pergunta", "--consultar", "--buscar", "--abrir"].contains(&a.as_str())) {
+        return llm::cli(flag, &args[1..].join(" ")); // sem tela: para testar e treinar
     }
     let stage = args.iter().find_map(|a| a.parse().ok().filter(|n| (1..=STAGES.len()).contains(n))).unwrap_or(DEFAULT_STAGE);
     let default_hook = std::panic::take_hook();

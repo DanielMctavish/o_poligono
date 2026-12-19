@@ -8,10 +8,12 @@
 //! operadores, HTML), `shell` (o terminal do sistema) e `cli` (`--pergunta`,
 //! para testar sem a tela).
 
+mod browser;
 mod cli;
 mod knowledge;
 mod net;
 mod prompt;
+mod files;
 mod shell;
 mod text;
 mod web;
@@ -36,6 +38,7 @@ struct Stream {
     notes: Vec<String>, // o que ela fez: lições consultadas, buscas, páginas abertas
     ask: Option<String>, // comando de terminal esperando a aprovação do usuário
     answer: Option<bool>, // a aprovação (Enter) ou recusa (Esc)
+    trust: bool,          // "a": aprova tudo até o fim desta resposta
 }
 type Slot = Arc<Mutex<Stream>>;
 
@@ -60,6 +63,13 @@ pub struct Llm {
     pub text: String,              // resposta (limpa) até agora
     pub notes: Vec<String>,        // passos da resposta em andamento
     seen: usize,
+}
+
+impl Drop for Llm {
+    /// Ao sair: o navegador escondido não fica rodando esquecido.
+    fn drop(&mut self) {
+        browser::shutdown();
+    }
 }
 
 impl Llm {
@@ -88,6 +98,16 @@ impl Llm {
     /// O comando de terminal que espera aprovação, se houver.
     pub fn pending(&self) -> Option<String> {
         self.slot.as_ref()?.lock().ok()?.ask.clone()
+    }
+
+    /// Aprova o pendente e tudo o que vier até o fim desta resposta.
+    pub fn approve_all(&self) {
+        if let Some(Ok(mut s)) = self.slot.as_ref().map(|s| s.lock()) {
+            s.trust = true;
+            if s.ask.is_some() {
+                s.answer = Some(true);
+            }
+        }
     }
 
     /// Aprova (true) ou recusa o comando pendente.
@@ -167,6 +187,19 @@ fn strip_think(text: &str) -> &str {
     }
 }
 
+/// Uma linha de texto corrido sem o markdown: títulos (`## `), negrito
+/// (`**`/`__`), crases e marcadores `* `. Preserva `*x`, `#[derive]` e afins.
+fn prose(line: &str) -> String {
+    let t = line.trim_start();
+    let hashes = t.len() - t.trim_start_matches('#').len();
+    let t = if hashes > 0 && t[hashes..].starts_with(' ') { t[hashes..].trim_start() } else { t };
+    let t = match t.strip_prefix("* ") {
+        Some(rest) => format!("- {rest}"),
+        None => t.to_string(),
+    };
+    t.replace("**", "").replace("__", "").chars().filter(|c| !matches!(c, '`' | '“' | '”')).collect()
+}
+
 /// Tira o pensamento e o markdown do texto corrido; os blocos de código
 /// (entre ```) ficam intactos, com o recuo, para a areia desenhar.
 fn clean(text: &str) -> String {
@@ -177,16 +210,17 @@ fn clean(text: &str) -> String {
     let open = text.rsplit('\n').next().map(str::trim_start).unwrap_or("");
     let text = if !open.is_empty() && open.len() < 3 && "```".starts_with(open) { &text[..text.len() - open.len()] } else { text };
     for line in text.lines() {
-        if line.trim_start().starts_with("```") {
+        let fence = line.trim_start();
+        if fence.starts_with("```") {
             code = !code;
-            out.push_str("```\n");
+            out.push_str(fence.trim_end()); // com a linguagem (```rust)
+            out.push('\n');
             continue;
         }
         if code {
             out.push_str(line);
         } else {
-            let t = line.trim_start().trim_start_matches('#').trim_start();
-            out.extend(t.chars().filter(|c| !matches!(c, '*' | '`' | '“' | '”')));
+            out.push_str(&prose(line));
         }
         out.push('\n');
     }

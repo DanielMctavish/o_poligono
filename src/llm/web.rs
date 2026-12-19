@@ -15,20 +15,24 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+mod engines;
 mod facts;
 mod free;
+mod google;
+mod wikidata;
 
 use super::text::{self, Query};
 use super::{note, Slot};
 
 const UA: &str = "OPoligono/0.1 (assistente de terminal, uso pessoal)";
-const FETCH: usize = 4; // páginas baixadas por busca (fora as que já vêm com texto)
+pub(super) const FETCH: usize = 4; // páginas baixadas por busca (fora as que já vêm com texto)
 const HITS: usize = 9; // resultados listados
 const PAGE_MAX: u64 = 2_000_000; // bytes lidos de cada página
 const PASSAGE: usize = 700; // letras por trecho
 const BUDGET: usize = 6000; // letras de resultado devolvidas ao modelo
 const PER_PAGE: usize = 3; // trechos por página, no máximo (variedade de fontes)
 
+#[derive(Clone)]
 pub(super) struct Hit {
     title: String,
     url: String,
@@ -67,9 +71,14 @@ fn call(name: &str, args: &str, question: &str, slot: &Slot) -> String {
     }
 }
 
+/// A ferramenta sozinha (para `--buscar` e `--abrir`): o texto faz papel de pergunta também.
+pub fn tool_only(flag: &str, text: &str) -> String {
+    if flag == "--abrir" { open(text, text) } else { search(text, text) }
+}
+
 fn search(q: &str, question: &str) -> String {
     let query = Query::parse(q);
-    let hits = match providers(q, &query, question) {
+    let hits = match engines::providers(q, &query, question) {
         Ok(mut h) if !h.is_empty() => {
             h.truncate(HITS);
             h
@@ -133,55 +142,101 @@ fn sources<'a>(urls: impl Iterator<Item = &'a str>) -> String {
 }
 
 fn open(url: &str, question: &str) -> String {
-    let body = match fetch_text(&agent(), url) {
+    // no navegador (a página roda o JavaScript); sem ele, ou se falhar, por requisição
+    let via = if super::browser::enabled() { super::browser::page_text(url).ok().filter(|t| !t.trim().is_empty()) } else { None };
+    let body = match via.map(Ok).unwrap_or_else(|| fetch_text(&agent(), url)) {
         Ok(b) => b,
         Err(e) => return format!("Não consegui abrir {url}: {e}"),
     };
-    let docs = text::passages(&body, PASSAGE);
     let mut out = format!("PÁGINA {url}:\n");
-    let ranked = text::rank(&text::tokens(question), &[], &[], &docs);
-    if ranked.is_empty() {
-        // nada casou com a pergunta: entrega o começo da página
-        for p in &docs {
-            if out.len() + p.len() > BUDGET {
-                break;
-            }
-            out.push_str(p);
-            out.push('\n');
-        }
+    // página pequena (ou JSON de API pequeno): inteira, sem escolher trechos
+    if body.len() + out.len() <= BUDGET {
+        out.push_str(&body);
+        out.push('\n');
+        out.push_str(&sources(std::iter::once(url)));
         return out;
     }
-    let mut picked: Vec<usize> = Vec::new();
-    let mut used = out.len();
+    let docs = text::passages(&body, PASSAGE);
+    let mut ranked = text::rank(&text::tokens(question), &[], &[], &docs);
+    // "mais recente", "última": páginas cronológicas põem o novo no começo
+    let words = text::words(question);
+    let fresh = ["recente", "recentes", "ultima", "ultimo", "ultimas", "latest", "newest", "nova", "novo", "atual", "current", "hoje"];
+    if words.iter().any(|w| fresh.contains(&w.as_str())) {
+        for (k, score) in ranked.iter_mut() {
+            *score *= 1.0 + 1.5 / (1.0 + *k as f64 / 4.0);
+        }
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    }
+    // o começo da página (título, introdução) sempre entra; depois os melhores trechos
+    let mut picked: Vec<usize> = vec![0];
+    let mut used = out.len() + docs.first().map_or(0, String::len);
     for (k, _) in ranked {
-        if used + docs[k].len() <= BUDGET {
+        if !picked.contains(&k) && used + docs[k].len() <= BUDGET {
             used += docs[k].len();
             picked.push(k);
         }
     }
     picked.sort_unstable(); // na ordem da página, para fazer sentido
     for k in picked {
-        out.push_str(&docs[k]);
-        out.push('\n');
+        if let Some(d) = docs.get(k) {
+            out.push_str(d);
+            out.push('\n');
+        }
     }
     out.push_str(&sources(std::iter::once(url)));
     out
 }
 
-/// Baixa a página e devolve só o texto (HTML vira texto; outros tipos, recusa).
+/// Baixa a página e devolve só o texto: HTML vira texto (seguindo um
+/// redirecionamento por meta refresh), JSON vem formatado, uma chave por linha.
 fn fetch_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err("endereço precisa começar com http:// ou https://".into());
+    let mut url = url.to_string();
+    for _ in 0..2 {
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return Err("endereço precisa começar com http:// ou https://".into());
+        }
+        let resp = agent.get(&url).call().map_err(|e| why(&e))?;
+        let kind = resp.content_type().to_string();
+        let here = resp.get_url().to_string();
+        if !(kind.contains("html") || kind.starts_with("text/") || kind.contains("json")) {
+            return Err(format!("tipo {kind} não é texto"));
+        }
+        let mut raw = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), PAGE_MAX), &mut raw).map_err(|e| e.to_string())?;
+        let body = String::from_utf8_lossy(&raw);
+        if kind.contains("json") {
+            return Ok(serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|v| serde_json::to_string_pretty(&v).ok())
+                .unwrap_or_else(|| body.into_owned()));
+        }
+        if !kind.contains("html") {
+            return Ok(body.into_owned());
+        }
+        match refresh(&body, &here) {
+            Some(next) if next != url => url = next, // "você será redirecionado": vai direto
+            _ => return Ok(text::html_text(&body)),
+        }
     }
-    let resp = agent.get(url).call().map_err(|e| why(&e))?;
-    let kind = resp.content_type().to_string();
-    if !(kind.contains("html") || kind.starts_with("text/") || kind.contains("json")) {
-        return Err(format!("tipo {kind} não é texto"));
+    Err("redirecionamentos demais".into())
+}
+
+/// O destino de `<meta http-equiv="refresh" content="0; url=...">`, absoluto.
+fn refresh(html: &str, base: &str) -> Option<String> {
+    let low = html.to_lowercase();
+    let i = low.find("http-equiv=\"refresh\"").or_else(|| low.find("http-equiv='refresh'"))?;
+    let tag_end = i + low[i..].find('>')?;
+    let tag = &html[low[..i].rfind('<')?..tag_end];
+    let u = tag.to_lowercase().find("url=")? + 4;
+    let target: String = tag[u..].trim_start_matches(['\'', '"']).chars().take_while(|c| !matches!(c, '"' | '\'' | ' ' | '>')).collect();
+    if target.is_empty() {
+        return None;
     }
-    let mut raw = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), PAGE_MAX), &mut raw).map_err(|e| e.to_string())?;
-    let body = String::from_utf8_lossy(&raw);
-    Ok(if kind.contains("html") { text::html_text(&body) } else { body.into_owned() })
+    if target.starts_with("http") {
+        return Some(target);
+    }
+    let origin: String = base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    Some(if target.starts_with('/') { format!("{origin}{target}") } else { format!("{}/{target}", base.rsplit_once('/').map_or(base, |b| b.0)) })
 }
 
 /// O motivo de uma falha de rede, sem a URL inteira (que esconde o código).
@@ -199,15 +254,7 @@ fn short(e: &str) -> String {
     e.chars().take(120).collect()
 }
 
-fn providers(q: &str, query: &Query, question: &str) -> Result<Vec<Hit>, String> {
-    if let Ok(base) = std::env::var("O_POLIGONO_SEARXNG") {
-        return searxng(&base, q);
-    }
-    if let Ok(key) = std::env::var("O_POLIGONO_BRAVE_KEY") {
-        return brave(&key, q);
-    }
-    free::search(query, question)
-}
+pub(super) use engines::key;
 
 pub(super) fn get_json(req: ureq::Request) -> Result<Value, String> {
     let resp = match req.clone().call() {
@@ -220,39 +267,4 @@ pub(super) fn get_json(req: ureq::Request) -> Result<Value, String> {
     };
     let resp = resp.map_err(|e| why(&e))?;
     serde_json::from_str(&resp.into_string().map_err(|e| e.to_string())?).map_err(|e| e.to_string())
-}
-
-fn searxng(base: &str, q: &str) -> Result<Vec<Hit>, String> {
-    let url = format!("{}/search", base.trim_end_matches('/'));
-    let v = get_json(agent().get(&url).query("q", q).query("format", "json"))?;
-    Ok(list(&v["results"], "url", "title", "content"))
-}
-
-fn brave(key: &str, q: &str) -> Result<Vec<Hit>, String> {
-    let req = agent()
-        .get("https://api.search.brave.com/res/v1/web/search")
-        .query("q", q)
-        .query("count", "8")
-        .set("Accept", "application/json")
-        .set("X-Subscription-Token", key);
-    let v = get_json(req)?;
-    Ok(list(&v["web"]["results"], "url", "title", "description"))
-}
-
-fn list(arr: &Value, url: &str, title: &str, snippet: &str) -> Vec<Hit> {
-    arr.as_array()
-        .map(|a| {
-            a.iter()
-                .take(8)
-                .filter_map(|r| {
-                    Some(Hit {
-                        title: r[title].as_str()?.to_string(),
-                        url: r[url].as_str()?.to_string(),
-                        snippet: text::html_text(r[snippet].as_str().unwrap_or("")).trim().to_string(),
-                        body: None,
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
 }

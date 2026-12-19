@@ -54,19 +54,59 @@ pub fn run(cmd: &str, slot: &Slot) -> String {
     if cmd.trim().is_empty() {
         return "Comando vazio.".into();
     }
-    if mode() == Mode::Ask && !approved(cmd, slot) {
+    if mode() == Mode::Ask && !approved(&format!("executar no terminal:  {cmd}"), slot) {
         note(slot, format!("recusado: {cmd}"));
         return format!("O usuário RECUSOU executar `{cmd}`. Não tente de novo; explique ou pergunte o que ele prefere.");
+    }
+    if let Some(p) = server(cmd) {
+        note(slot, format!("não executou (servidor): {cmd}"));
+        return format!(
+            "NÃO EXECUTADO: `{p}` inicia um servidor ou programa que fica rodando para sempre, e aqui cada comando \
+             tem limite de 60 s. Não diga que está rodando. Termine a resposta dizendo ao usuário o comando para \
+             ele mesmo rodar, num bloco ```."
+        );
     }
     note(slot, format!("executando: {cmd}"));
     exec(cmd, slot)
 }
 
-/// Pede a aprovação e espera a resposta (ou o cancelamento da pergunta).
-fn approved(cmd: &str, slot: &Slot) -> bool {
+/// Comandos que sobem servidores ou ficam observando arquivos (nunca terminam).
+const SERVERS: &[&str] = &[
+    "npm start", "npm run dev", "npm run start", "npm run serve", "npm run watch", "yarn start", "yarn dev",
+    "pnpm start", "pnpm dev", "bun run dev", "bun dev", "nodemon", "http.server", "flask run", "uvicorn",
+    "gunicorn", "rails s", "rails server", "php -S", "live-server", "next dev", "vite", "ng serve",
+    "manage.py runserver", "cargo watch", "docker compose up", "docker-compose up", "tail -f", "top", "htop",
+];
+
+/// O trecho do comando que sobe um servidor, se houver (e não estiver em segundo plano com &).
+fn server(cmd: &str) -> Option<&'static str> {
+    let c = cmd.trim();
+    if c.ends_with('&') || c.contains("nohup") {
+        return None;
+    }
+    let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || ch == ';' || ch == '&' || ch == '|').filter(|w| !w.is_empty()).collect();
+    let flat = words.join(" ");
+    SERVERS.iter().find(|s| {
+        let s = **s;
+        flat == s || flat.starts_with(&format!("{s} ")) || flat.contains(&format!(" {s} ")) || flat.ends_with(&format!(" {s}"))
+    }).copied()
+}
+
+/// A pasta atual da sessão de terminal (onde caminhos relativos caem).
+pub fn cwd() -> PathBuf {
+    let mut c = CWD.lock().unwrap_or_else(|e| e.into_inner());
+    c.get_or_insert_with(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))).clone()
+}
+
+/// Pede a aprovação de `what` e espera a resposta (ou o cancelamento da
+/// pergunta). Se o usuário já aprovou tudo nesta resposta, passa direto.
+pub fn approved(what: &str, slot: &Slot) -> bool {
     {
         let Ok(mut s) = slot.lock() else { return false };
-        s.ask = Some(cmd.to_string());
+        if s.trust {
+            return true;
+        }
+        s.ask = Some(what.to_string());
         s.answer = None;
     }
     loop {
@@ -84,10 +124,7 @@ fn approved(cmd: &str, slot: &Slot) -> bool {
 }
 
 fn exec(cmd: &str, slot: &Slot) -> String {
-    let cwd = {
-        let mut c = CWD.lock().unwrap_or_else(|e| e.into_inner());
-        c.get_or_insert_with(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))).clone()
-    };
+    let cwd = cwd();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let script = format!("{cmd}\n__s=$?\nprintf '\\n{MARK}%s' \"$(pwd)\"\nexit $__s");
     let mut command = Command::new(&shell);
@@ -129,7 +166,12 @@ fn exec(cmd: &str, slot: &Slot) -> String {
         }
         let cancelled = slot.lock().map_or(true, |s| s.cancel);
         if cancelled || start.elapsed() > TIMEOUT {
-            why = Some(if cancelled { "interrompido pelo usuário" } else { "passou do tempo limite de 60 s" });
+            why = Some(if cancelled {
+                "o comando foi interrompido pelo usuário e ENCERRADO"
+            } else {
+                "o comando passou do limite de 60 s e foi ENCERRADO: ele NÃO está mais rodando. Programas que não \
+                 terminam (servidores, watch) não podem rodar aqui; diga ao usuário o comando para ele rodar"
+            });
             // o grupo inteiro: o shell e o que ele iniciou
             let _ = Command::new("kill").args(["-9", &format!("-{}", child.id())]).status();
             let _ = child.kill();
@@ -149,7 +191,7 @@ fn exec(cmd: &str, slot: &Slot) -> String {
     let code = status.and_then(|s| s.code()).map_or("?".to_string(), |c| c.to_string());
     let mut rep = format!("COMANDO: {cmd}\nPASTA: {}\n", cwd.display());
     if let Some(w) = why {
-        rep.push_str(&format!("ATENÇÃO: {w}; comandos interativos ou que não terminam não funcionam aqui.\n"));
+        rep.push_str(&format!("ATENÇÃO: {w}.\n"));
     }
     rep.push_str(&format!("CÓDIGO DE SAÍDA: {code}\n"));
     for (name, text) in [("SAÍDA", stdout), ("ERROS (stderr)", stderr)] {

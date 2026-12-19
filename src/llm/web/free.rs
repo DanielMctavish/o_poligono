@@ -5,7 +5,8 @@
 //! - DuckDuckGo Instant Answer: o resumo do assunto, quando existe;
 //! - Wikipedia em português e em inglês: artigos inteiros (texto puro);
 //! - Hacker News (Algolia): notícias e lançamentos de tecnologia, com links;
-//! - Stack Overflow (API do Stack Exchange): perguntas e respostas de programação.
+//! - Stack Overflow (API do Stack Exchange): perguntas e respostas de programação;
+//! - Wikidata: quem ocupa um cargo agora (presidente, primeiro-ministro, CEO).
 //!
 //! Todas rodam em paralelo; a consulta vai limpa de palavras de intenção
 //! ("versão mais recente") porque essas buscas casam todas as palavras.
@@ -16,7 +17,7 @@ use std::thread;
 
 use serde_json::Value;
 
-use super::{agent, facts, get_json, Hit};
+use super::{agent, facts, get_json, wikidata, Hit};
 use crate::llm::text::{self, Query};
 
 /// Palavras que dizem o que se quer saber, não sobre o quê.
@@ -45,18 +46,24 @@ const ALIAS: &[(&str, &str)] = &[
     ("node", "nodejs"), ("postgres", "postgresql"), ("golang", "go"), ("macos", "macos"), ("mac", "macos"),
     ("win", "windows"), ("k8s", "kubernetes"), ("dotnet", "dotnet"), ("net", "dotnet"), ("ror", "rails"),
     ("ts", "typescript"), ("js", "nodejs"), ("py", "python"), ("ios", "ios"), ("ubuntu", "ubuntu"),
+    ("java", "eclipse-temurin"), ("jdk", "eclipse-temurin"), ("openjdk", "eclipse-temurin"),
 ];
 
 pub fn search(query: &Query, question: &str) -> Result<Vec<Hit>, String> {
-    let words: Vec<String> = query.terms.iter().filter(|t| !INTENT.contains(&t.as_str())).cloned().collect();
-    let words = if words.is_empty() { query.terms.clone() } else { words };
-    let mut all: Vec<String> = query.terms.clone();
-    all.extend(text::tokens(question));
+    let asked = text::words(question);
+    // o modelo costuma pôr um ano velho na consulta ("2024"): só fica se a pergunta tinha
+    let words: Vec<String> = query.words.iter().filter(|t| !is_year(t) || asked.contains(t)).cloned().collect();
+    let topic: Vec<String> = words.iter().filter(|t| !INTENT.contains(&t.as_str())).cloned().collect();
+    let topic = if topic.is_empty() { words.clone() } else { topic };
+    let mut all: Vec<String> = words.clone();
+    all.extend(asked.iter().cloned());
     let wants_version = all.iter().any(|t| VERSION.contains(&t.as_str()));
     let recent = all.iter().any(|t| INTENT.contains(&t.as_str()));
+    let tech = all.iter().any(|t| TECH.contains(&t.as_str()));
+    let roles = wikidata::wants(&all);
 
     let mut q: Vec<String> = query.phrases.iter().map(|p| format!("\"{p}\"")).collect();
-    q.extend(words.iter().filter(|t| !query.phrases.iter().any(|p| p.contains(t.as_str()))).cloned());
+    q.extend(topic.iter().filter(|t| !query.phrases.iter().any(|p| p.contains(t.as_str()))).cloned());
     q.extend(query.exclude.iter().map(|x| format!("-{x}")));
     let wiki_q = {
         let mut w = q.clone();
@@ -65,27 +72,21 @@ pub fn search(query: &Query, question: &str) -> Result<Vec<Hit>, String> {
     };
     let plain = q.join(" ");
 
-    let tech = all.iter().any(|t| TECH.contains(&t.as_str()));
-    let (eol, ddg, pt, en, hn, so) = thread::scope(|s| {
-        let eol = s.spawn(|| {
-            let mut v = facts::lookup(&all);
-            if wants_version {
-                v.extend(endoflife(&all));
-            }
-            v
-        });
-        let ddg = s.spawn(|| ddg(&words.join(" ")));
+    let (first, ddg, pt, en, hn, so) = thread::scope(|s| {
+        let first = s.spawn(|| exact(&all, &topic, question, roles, wants_version));
+        let ddg = s.spawn(|| ddg(&topic.join(" ")));
         let pt = s.spawn(|| wikipedia("pt", &wiki_q));
         let en = s.spawn(|| wikipedia("en", &wiki_q));
-        let hn = s.spawn(|| hacker_news(&plain, recent));
-        let so = s.spawn(|| if tech { stack_overflow(&plain) } else { Ok(Vec::new()) });
+        let hn = s.spawn(|| if tech { hacker_news(&plain, recent) } else { Ok(Vec::new()) });
+        // Stack Overflow é para problemas de código, não para "qual a versão"
+        let so = s.spawn(|| if tech && !wants_version { stack_overflow(&plain) } else { Ok(Vec::new()) });
         let j = |h: thread::ScopedJoinHandle<'_, Result<Vec<Hit>, String>>| h.join().unwrap_or_else(|_| Err("falhou".into()));
-        (eol.join().unwrap_or_default(), j(ddg), j(pt), j(en), j(hn), j(so))
+        (first.join().unwrap_or_default(), j(ddg), j(pt), j(en), j(hn), j(so))
     });
     let mut errs = Vec::new();
     let mut ok = |r: Result<Vec<Hit>, String>| r.unwrap_or_else(|e| { errs.push(e); Vec::new() });
     let (ddg, pt, en, hn, so) = (ok(ddg), ok(pt), ok(en), ok(hn), ok(so));
-    let mut hits = eol;
+    let mut hits = first;
     hits.extend(ddg);
     hits.extend(so.into_iter().take(2));
     // intercala pt e en, e as notícias logo depois do primeiro de cada
@@ -99,12 +100,56 @@ pub fn search(query: &Query, question: &str) -> Result<Vec<Hit>, String> {
         hits.extend(b);
         hits.extend(c);
     }
+    // site:dominio, que as fontes sem chave não entendem, vira um filtro
+    if let Some(site) = &query.site {
+        let inside: Vec<Hit> = hits.iter().filter(|h| h.url.contains(site.as_str())).cloned().collect();
+        if inside.is_empty() {
+            return Err(format!(
+                "as fontes sem chave não trazem páginas de {site}; use abrir com uma URL de {site} (ex.: https://{site}/)"
+            ));
+        }
+        hits = inside;
+    }
     if hits.is_empty() {
         if let Some(e) = errs.pop() {
             return Err(e);
         }
     }
     Ok(hits)
+}
+
+/// Os dados exatos (câmbio, cripto, crates, cargos, versões), que entram
+/// primeiro em qualquer busca, com ou sem Google.
+fn exact(all: &[String], topic: &[String], question: &str, roles: bool, wants_version: bool) -> Vec<Hit> {
+    let mut v = facts::lookup(all, question);
+    if roles {
+        v.extend(wikidata::offices(topic));
+    }
+    if wants_version {
+        let eol = endoflife(all);
+        if eol.is_empty() {
+            // fora da endoflife.date (VS Code, ripgrep, llama.cpp...): o último release no GitHub
+            v.extend(facts::github_release(topic));
+        }
+        v.extend(eol);
+    }
+    v
+}
+
+/// Só os dados exatos para a consulta (usado junto com o Google).
+pub fn exact_for(query: &Query, question: &str) -> Vec<Hit> {
+    let asked = text::words(question);
+    let words: Vec<String> = query.words.iter().filter(|t| !is_year(t) || asked.contains(t)).cloned().collect();
+    let topic: Vec<String> = words.iter().filter(|t| !INTENT.contains(&t.as_str())).cloned().collect();
+    let mut all = words.clone();
+    all.extend(asked);
+    let version = all.iter().any(|t| VERSION.contains(&t.as_str()));
+    exact(&all, &topic, question, wikidata::wants(&all), version)
+}
+
+/// Um ano entre 1900 e 2099.
+fn is_year(t: &str) -> bool {
+    t.len() == 4 && (t.starts_with("19") || t.starts_with("20")) && t.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Os produtos que a endoflife.date conhece (baixado uma vez por execução).
@@ -124,7 +169,9 @@ fn endoflife(tokens: &[String]) -> Vec<Hit> {
     let pairs = tokens.windows(2).map(|w| format!("{}-{}", w[0], w[1]));
     for t in tokens.iter().cloned().chain(pairs) {
         let slug = ALIAS.iter().find(|(a, _)| *a == t).map_or(t.clone(), |(_, s)| s.to_string());
-        if known.contains(&slug) && !picked.contains(&slug) && !INTENT.contains(&slug.as_str()) {
+        // "visual studio code" (VS Code) não é o Visual Studio da endoflife
+        let vscode = slug.starts_with("visual-studio") && tokens.iter().any(|t| t == "code" || t == "vscode");
+        if known.contains(&slug) && !picked.contains(&slug) && !INTENT.contains(&slug.as_str()) && !vscode {
             picked.push(slug);
         }
     }
@@ -151,7 +198,13 @@ fn endoflife(tokens: &[String]) -> Vec<Hit> {
                     if c["lts"] == Value::Bool(true) { " (LTS)" } else { "" },
                 ));
             }
-            let first = body.lines().nth(1).unwrap_or("").trim_start_matches("- ").to_string();
+            let mut first = body.lines().nth(1).unwrap_or("").trim_start_matches("- ").to_string();
+            // a mais nova pode não ser LTS: a LTS mais nova também vai no resumo
+            if !first.contains("(LTS)") {
+                if let Some(lts) = body.lines().find(|l| l.contains("(LTS)")) {
+                    first.push_str(&format!(" | LTS mais nova: {}", lts.trim_start_matches("- ")));
+                }
+            }
             Some(Hit { title: format!("{slug} — versões"), url: format!("https://endoflife.date/{slug}"), snippet: first, body: Some(body) })
         })
         .collect()

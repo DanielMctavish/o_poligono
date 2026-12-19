@@ -66,6 +66,14 @@ fn split(source: &str, body: &str, out: &mut Vec<Lesson>) {
     out.extend(cur);
 }
 
+/// O texto explicativo da lição: num .rs, os comentários; nos outros, tudo.
+fn prose_of(l: &Lesson) -> String {
+    if !l.source.ends_with(".rs") {
+        return l.text.clone();
+    }
+    l.text.lines().filter_map(|x| x.trim_start().strip_prefix("//")).collect::<Vec<_>>().join("\n")
+}
+
 /// As lições relevantes para a pergunta, já formatadas, e de onde vieram.
 pub fn consult(question: &str) -> (String, Vec<String>) {
     let root = dir();
@@ -75,9 +83,23 @@ pub fn consult(question: &str) -> (String, Vec<String>) {
     if lessons.is_empty() || terms.is_empty() {
         return (String::new(), Vec::new());
     }
-    // o título conta em dobro: ele resume a lição
-    let docs: Vec<String> = lessons.iter().map(|l| format!("{0} {0} {1}", l.title, l.text)).collect();
+    // o título conta em dobro (ele resume a lição); do corpo, só a explicação:
+    // palavras do código (let, string, fn) puxariam lições erradas
+    let docs: Vec<String> = lessons.iter().map(|l| format!("{0} {0} {1}", l.title, prose_of(l))).collect();
     let ranked = text::rank(&terms, &[], &[], &docs);
+    // uma palavra solta em comum não basta. Termos que estão em quase toda
+    // lição ("rust") não contam; a lição precisa casar ~30% dos outros (mín. 2).
+    let words: Vec<std::collections::HashSet<String>> = docs.iter().map(|d| text::tokens(d).into_iter().collect()).collect();
+    let mut distinct = terms.clone();
+    distinct.sort();
+    distinct.dedup();
+    let common = |t: &String| words.iter().filter(|w| w.contains(t)).count() * 5 > words.len() * 2; // > 40%
+    let telling: Vec<&String> = distinct.iter().filter(|t| !common(t)).collect();
+    let need = telling.len().min(2).max((telling.len() * 3).div_ceil(10));
+    let ranked: Vec<(usize, f64)> = ranked
+        .into_iter()
+        .filter(|&(i, _)| need > 0 && telling.iter().filter(|t| words[i].contains(**t)).count() >= need)
+        .collect();
     let Some(&(_, best)) = ranked.first() else { return (String::new(), Vec::new()) };
     let (mut out, mut sources) = (String::new(), Vec::new());
     for (i, score) in ranked {

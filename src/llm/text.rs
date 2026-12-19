@@ -32,6 +32,12 @@ pub fn normalize(s: &str) -> String {
 /// Palavras relevantes (sem as vazias como "de", "the"). `_` fica dentro da
 /// palavra (nomes de código como `read_to_string`).
 pub fn tokens(s: &str) -> Vec<String> {
+    words(s).iter().map(|w| stem(w)).collect()
+}
+
+/// As palavras inteiras (minúsculas, sem acento, sem as vazias): para mandar
+/// às fontes de busca e para casar listas de palavras-chave.
+pub fn words(s: &str) -> Vec<String> {
     normalize(s)
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|w| w.len() >= 2 && !STOP.contains(w))
@@ -39,12 +45,39 @@ pub fn tokens(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// Radical simples (português e um pouco de inglês): tira plural, sufixos
+/// verbais e a vogal final, para "mover/move", "erros/erro", "closures/closure"
+/// casarem. Aplicado igual nos dois lados da busca, só precisa ser consistente.
+fn stem(w: &str) -> String {
+    if w.len() <= 3 || w.chars().any(|c| c.is_ascii_digit() || c == '_') {
+        return w.to_string();
+    }
+    const SUFFIXES: &[&str] = &[
+        "amente", "mente", "coes", "cao", "ando", "endo", "indo", "aram", "eram", "ados", "adas", "idos", "idas",
+        "ado", "ada", "ido", "ida", "ar", "er", "ir", "es", "s",
+    ];
+    let mut s = w;
+    for suf in SUFFIXES {
+        if let Some(rest) = s.strip_suffix(suf) {
+            if rest.len() >= 3 {
+                s = rest;
+                break;
+            }
+        }
+    }
+    if s.len() > 3 && s.ends_with(['a', 'e', 'o']) {
+        s = &s[..s.len() - 1];
+    }
+    s.to_string()
+}
+
 /// Consulta com operadores: `"frase exata"`, `-excluir`, `A OR B`, `site:x`,
 /// `intitle:x`, `filetype:x`. Os termos comuns são combinados (E lógico suave:
 /// mais termos casados, melhor posição).
 #[derive(Default, Debug)]
 pub struct Query {
-    pub terms: Vec<String>,
+    pub terms: Vec<String>, // radicais, para o ranking
+    pub words: Vec<String>, // as mesmas palavras inteiras, para as fontes
     pub phrases: Vec<String>,
     pub exclude: Vec<String>,
     pub site: Option<String>,
@@ -63,6 +96,7 @@ impl Query {
                 let p = normalize(inside.trim());
                 if !p.is_empty() {
                     out.terms.extend(tokens(&p));
+                    out.words.extend(words(&p));
                     out.phrases.push(p);
                 }
             }
@@ -71,14 +105,16 @@ impl Query {
             if w == "OR" || w == "AND" || w == "|" {
                 continue; // alternativas: qualquer termo pontua (BM25 já é um OU ponderado)
             } else if let Some(x) = w.strip_prefix('-').filter(|x| !x.is_empty()) {
-                out.exclude.extend(tokens(x));
+                out.exclude.extend(words(x)); // inteiras: vão para as fontes
             } else if let Some(x) = w.strip_prefix("site:") {
                 out.site = Some(x.trim_start_matches("www.").to_lowercase());
             } else if let Some(x) = w.strip_prefix("intitle:") {
-                out.intitle.extend(tokens(x));
+                out.intitle.extend(words(x));
                 out.terms.extend(tokens(x));
+                out.words.extend(words(x));
             } else if !w.contains(':') {
                 out.terms.extend(tokens(w));
+                out.words.extend(words(w));
             }
         }
         out
@@ -103,7 +139,7 @@ pub fn rank(terms: &[String], phrases: &[String], exclude: &[String], docs: &[St
     }
     let mut out = Vec::new();
     for (i, t) in toks.iter().enumerate() {
-        if exclude.iter().any(|x| t.contains(x)) {
+        if exclude.iter().any(|x| t.contains(&stem(x))) {
             continue;
         }
         let mut tf: HashMap<&str, f64> = HashMap::new();
@@ -161,6 +197,7 @@ pub fn html_text(html: &str) -> String {
             out.push(' ');
         }
     }
+    out.push_str(rest); // o texto depois da última tag (ou tudo, se não houver tag)
     let text = decode(&out);
     let mut clean = String::with_capacity(text.len());
     for line in text.lines() {
@@ -199,6 +236,15 @@ fn decode(s: &str) -> String {
             "quot" => Some('"'),
             "apos" | "#39" => Some('\''),
             "nbsp" => Some(' '),
+            "middot" => Some('·'),
+            "ndash" => Some('–'),
+            "mdash" => Some('—'),
+            "hellip" => Some('…'),
+            "lsquo" | "rsquo" => Some('\''),
+            "ldquo" | "rdquo" | "laquo" | "raquo" => Some('"'),
+            "copy" => Some('©'),
+            "deg" => Some('°'),
+            "euro" => Some('€'),
             _ if ent.starts_with("#x") => u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32),
             _ if ent.starts_with('#') => ent[1..].parse().ok().and_then(char::from_u32),
             _ => None,

@@ -1,7 +1,9 @@
 //! `o-poligono --pergunta "..."`: pergunta ao Polígono sem abrir a tela, pelo
 //! mesmo caminho do app (instruções, skills/, web e modelo). A resposta sai no
 //! stdout; os passos (lições consultadas, buscas, páginas) no stderr.
-//! Usado para testar e treinar o Polígono. O terminal só entra aqui com
+//! Usado para testar e treinar o Polígono. `--consultar "..."` mostra só as
+//! lições que seriam escolhidas, sem chamar a LLM; `--buscar "consulta"` e
+//! `--abrir "url"`, o que as ferramentas da web devolveriam. O terminal só entra aqui com
 //! `O_POLIGONO_TERMINAL=ask` (pergunta s/N no stdin) ou `=auto`.
 
 use std::io::{self, Write};
@@ -9,7 +11,22 @@ use std::time::Duration;
 
 use super::{shell, Llm, Poll};
 
-pub fn run(question: &str) -> io::Result<()> {
+pub fn run(flag: &str, question: &str) -> io::Result<()> {
+    if flag == "--buscar" || flag == "--abrir" {
+        // só a web, sem a LLM: o texto exato que o modelo receberia
+        println!("{}", super::web::tool_only(flag, question));
+        super::browser::shutdown();
+        return Ok(());
+    }
+    if flag == "--consultar" {
+        // só a busca de lições, sem a LLM: para ajustar títulos de skills/
+        let (material, sources) = super::knowledge::consult(question);
+        for s in &sources {
+            println!("[consultou: {s}]");
+        }
+        println!("({} letras de material)", material.len());
+        return Ok(());
+    }
     shell::IN_CLI.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut llm = Llm::default();
     llm.ask(question.to_string());
@@ -22,10 +39,14 @@ pub fn run(question: &str) -> io::Result<()> {
         }
         noted = llm.notes.len();
         if let Some(cmd) = llm.pending() {
-            eprint!("[executar? {cmd}  (s/N)] ");
+            eprint!("[{cmd}?  (s = sim, t = todos, N = não)] ");
             let mut line = String::new();
-            let yes = io::stdin().read_line(&mut line).is_ok() && matches!(line.trim(), "s" | "S" | "sim" | "y");
-            llm.approve(yes);
+            let _ = io::stdin().read_line(&mut line);
+            match line.trim() {
+                "t" | "T" | "todos" => llm.approve_all(),
+                "s" | "S" | "sim" | "y" => llm.approve(true),
+                _ => llm.approve(false),
+            }
         }
         // só linhas completas enquanto chega (a limpeza da última ainda pode mudar)
         let done = matches!(state, Poll::Done(_));

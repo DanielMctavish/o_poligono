@@ -37,6 +37,7 @@ pub fn handle(st: &mut State, b: &mut Buffers, ev: Event) -> Flow {
                 // o Polígono quer rodar um comando: só Enter aprova
                 match k.code {
                     KeyCode::Enter => st.llm.approve(true),
+                    KeyCode::Char('a') => st.llm.approve_all(),
                     KeyCode::Esc | KeyCode::Char('n') => st.llm.approve(false),
                     _ => {}
                 }

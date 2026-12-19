@@ -84,7 +84,7 @@ pub fn compose(st: &State, b: &Buffers, threads: usize, out: &mut String) {
 
 fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
     if let Some(cmd) = st.llm.pending() {
-        let line = format!(" ⚠ o Polígono quer executar no terminal:  {cmd}   (Enter executa · Esc recusa)");
+        let line = format!(" ⚠ o Polígono quer {cmd}   (Enter aprova · a aprova tudo nesta resposta · Esc recusa)");
         return push_padded(out, &line, d.cols);
     }
     if let Some(q) = &st.typing {

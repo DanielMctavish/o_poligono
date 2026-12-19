@@ -1,8 +1,11 @@
 //! Dados exatos que mudam todo dia, de APIs públicas sem chave, entregues
 //! como o primeiro resultado da busca quando a pergunta é sobre eles:
-//! - câmbio: Frankfurter (taxas de referência do Banco Central Europeu);
+//! - câmbio: PTAX do Banco Central do Brasil quando o real está no par
+//!   (cotação oficial, com o boletim mais recente do dia), senão Frankfurter
+//!   (taxas de referência do Banco Central Europeu);
 //! - criptomoedas: CoinGecko (preço agora, em dólar e real);
-//! - crates do Rust: crates.io (versão estável mais nova e data).
+//! - crates do Rust: crates.io (versão estável mais nova e data);
+//! - último release de um projeto no GitHub (o repositório mais popular com o nome).
 
 use super::{agent, get_json, Hit};
 
@@ -29,7 +32,7 @@ const NOT_CRATE: &[&str] = &[
     "latest", "ultima", "recente", "atual", "estavel", "stable", "io", "mais", "nova", "qual", "release",
 ];
 
-pub fn lookup(tokens: &[String]) -> Vec<Hit> {
+pub fn lookup(tokens: &[String], question: &str) -> Vec<Hit> {
     let has = |list: &[&str]| tokens.iter().any(|t| list.contains(&t.as_str()));
     let mut hits = Vec::new();
     let coins: Vec<&str> = pick(tokens, COINS);
@@ -38,11 +41,30 @@ pub fn lookup(tokens: &[String]) -> Vec<Hit> {
     }
     let cur = pick(tokens, CURRENCY);
     if coins.is_empty() && !cur.is_empty() && (has(FX_WORDS) || cur.len() >= 2) {
-        hits.extend(fx(&cur));
+        let brl = cur.contains(&"BRL") || cur.len() == 1; // uma moeda só: contra o real
+        hits.extend(if brl { ptax(&cur).or_else(|| fx(&cur)) } else { fx(&cur) });
     }
     if has(CRATE_WORDS) {
-        let names = tokens.iter().filter(|t| t.len() >= 2 && !NOT_CRATE.contains(&t.as_str()) && !t.chars().all(|c| c.is_ascii_digit() || c == '.'));
-        hits.extend(names.take(3).filter_map(|n| krate(n)));
+        // nomes com hífen inteiros primeiro (zorblax-turbo-quantum), depois as palavras soltas
+        let lower = question.to_lowercase();
+        let hyphen: Vec<String> = lower
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .filter(|w| w.contains('-') && w.len() > 2 && !w.starts_with('-'))
+            .map(str::to_string)
+            .collect();
+        let parts: Vec<&str> = hyphen.iter().flat_map(|h| h.split('-')).collect();
+        let single = tokens.iter().filter(|t| t.len() >= 2 && !NOT_CRATE.contains(&t.as_str()) && !parts.contains(&t.as_str()));
+        let names: Vec<String> = hyphen.iter().cloned().chain(single.filter(|t| !t.chars().all(|c| c.is_ascii_digit() || c == '.')).cloned()).collect();
+        let found: Vec<Hit> = names.iter().take(3).filter_map(|n| krate(n)).collect();
+        if found.is_empty() && !hyphen.is_empty() {
+            hits.push(Hit {
+                title: format!("crate {} — não existe", hyphen[0]),
+                url: format!("https://crates.io/crates/{}", hyphen[0]),
+                snippet: "o crates.io não tem uma crate com esse nome".into(),
+                body: Some(format!("O crates.io respondeu que a crate {} NÃO EXISTE.\n", hyphen[0])),
+            });
+        }
+        hits.extend(found);
     }
     hits
 }
@@ -75,6 +97,60 @@ fn fx(cur: &[&str]) -> Option<Hit> {
     body.push_str("É a taxa de referência diária do BCE (publicada ~16h CET), não a cotação comercial ao vivo.\n");
     let snippet = body.lines().nth(1).unwrap_or("").to_string();
     Some(Hit { title: format!("Câmbio {from} → {}", to.join(", ")), url: "https://www.frankfurter.app/".into(), snippet, body: Some(body) })
+}
+
+/// O último release do repositório mais popular que casa com as palavras.
+pub fn github_release(words: &[String]) -> Option<Hit> {
+    let q: Vec<&str> = words.iter().map(String::as_str).filter(|w| !NOT_CRATE.contains(w) && !w.chars().all(|c| c.is_ascii_digit())).collect();
+    if q.is_empty() {
+        return None;
+    }
+    let api = "https://api.github.com";
+    let found = get_json(agent().get(&format!("{api}/search/repositories")).query("q", &q.join(" ")).query("sort", "stars").query("per_page", "1")
+        .set("Accept", "application/vnd.github+json")).ok()?;
+    let repo = found["items"][0]["full_name"].as_str()?.to_string();
+    let stars = found["items"][0]["stargazers_count"].as_u64().unwrap_or(0);
+    let rel = get_json(agent().get(&format!("{api}/repos/{repo}/releases/latest")).set("Accept", "application/vnd.github+json")).ok();
+    let (tag, date, name) = match &rel {
+        Some(r) => (r["tag_name"].as_str()?.to_string(), r["published_at"].as_str().unwrap_or("").get(..10).unwrap_or("?").to_string(), r["name"].as_str().unwrap_or("").to_string()),
+        None => {
+            // sem "releases": a tag mais recente
+            let tags = get_json(agent().get(&format!("{api}/repos/{repo}/tags")).query("per_page", "1")).ok()?;
+            (tags[0]["name"].as_str()?.to_string(), "?".to_string(), String::new())
+        }
+    };
+    let body = format!(
+        "GitHub {repo} ({stars} estrelas): último release {tag}{}, publicado em {date}.\nPágina: https://github.com/{repo}/releases/tag/{tag}\n",
+        if name.is_empty() || name == tag { String::new() } else { format!(" ({name})") }
+    );
+    let snippet = body.lines().next().unwrap_or("").to_string();
+    Some(Hit { title: format!("{repo} — último release (GitHub)"), url: format!("https://github.com/{repo}/releases"), snippet, body: Some(body) })
+}
+
+/// PTAX do Banco Central do Brasil: o último boletim dos últimos 7 dias.
+fn ptax(cur: &[&str]) -> Option<Hit> {
+    let coin = cur.iter().find(|c| **c != "BRL").copied().unwrap_or("USD");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    let mdy = |t: i64| {
+        let d = utc(t);
+        format!("{}-{}-{}", &d[5..7], &d[8..10], &d[..4])
+    };
+    let url = format!(
+        "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaPeriodo(moeda=@moeda,dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)?@moeda='{coin}'&@dataInicial='{}'&@dataFinalCotacao='{}'&$format=json&$select=cotacaoCompra,cotacaoVenda,dataHoraCotacao,tipoBoletim",
+        mdy(now - 7 * 86_400),
+        mdy(now)
+    );
+    let v = get_json(agent().get(&url)).ok()?;
+    let last = v["value"].as_array()?.last()?;
+    let when = last["dataHoraCotacao"].as_str().unwrap_or("?").get(..16).unwrap_or("?");
+    let body = format!(
+        "Cotação PTAX do Banco Central do Brasil ({coin}/BRL), boletim {} de {when}:\n1 {coin} = R$ {} (compra) · R$ {} (venda)\n",
+        last["tipoBoletim"].as_str().unwrap_or("?"),
+        last["cotacaoCompra"],
+        last["cotacaoVenda"]
+    );
+    let snippet = body.lines().nth(1).unwrap_or("").to_string();
+    Some(Hit { title: format!("PTAX {coin}/BRL — Banco Central do Brasil"), url: "https://www.bcb.gov.br/estabilidadefinanceira/historicocotacoes".into(), snippet, body: Some(body) })
 }
 
 fn crypto(ids: &[&str]) -> Option<Hit> {
