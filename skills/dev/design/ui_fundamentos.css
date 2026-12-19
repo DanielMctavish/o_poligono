@@ -1,0 +1,57 @@
+/* # Hierarquia visual na landing page (o que o olho vê primeiro): tamanho, peso, cor, espaço e posição */
+/* Hierarquia = ordem de leitura que você decide: 1º o título (maior,
+   mais pesado, mais contraste), 2º o subtítulo, 3º o CTA (única cor de
+   destaque), depois o resto. Ferramentas: tamanho (h1 ≥ 2x o texto),
+   peso (700 x 400), cor (texto suave para o secundário), espaço (mais
+   espaço em volta = mais importante) e posição (padrão Z na landing:
+   logo à esquerda, menu à direita, título, CTA; padrão F em páginas de
+   texto: títulos e começo das linhas à esquerda). Um só elemento grita
+   por tela. Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+.hero h1 { font-size: clamp(2.5rem, 1.6rem + 4vw, 4.5rem); font-weight: 800; line-height: 1.05; }
+.hero p { font-size: 1.25rem; color: #4b5563; max-width: 50ch; }
+.hero .cta { margin-top: 2rem; padding: 1rem 1.75rem; font-weight: 700; color: #fff; background: #c2410c; }
+.hero .link-secundario { color: #4b5563; }                /* secundário não compete */
+
+/* # Espaço em branco (whitespace), respiro e ritmo entre seções para o site ficar elegante */
+/* Site "amador" quase sempre está APERTADO. Espaço em branco agrupa
+   (perto = relacionado) e separa (longe = outro assunto). Use uma escala
+   de 8px (0.5, 1, 1.5, 2, 3, 4, 6rem): pouco dentro dos grupos, muito
+   entre seções (4–6rem). Conteúdo numa coluna central de ~70rem.
+   Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+:root { --e1: 0.5rem; --e2: 1rem; --e3: 1.5rem; --e4: 2rem; --e6: 3rem; --e8: 4rem; --e12: 6rem; }
+section { padding-block: clamp(var(--e8), 8vw, var(--e12)); padding-inline: var(--e3); }
+.conteudo { max-width: 70rem; margin-inline: auto; }
+h2 + p { margin-top: var(--e1); }       /* título e texto juntos */
+.cards { display: grid; gap: var(--e3); }
+
+/* # Gradiente e glassmorphism (vidro fosco, backdrop-filter) com moderação, sem deixar o site brega */
+/* Use 1 efeito por tela e com propósito: degradê SUTIL entre duas cores
+   vizinhas da paleta (primária -> primária escura), nunca arco-íris;
+   vidro fosco só sobre fundo colorido ou foto (num fundo liso não
+   aparece) e sempre com contraste do texto garantido. Evite: degradê em
+   texto de parágrafo, sombra colorida em tudo, neon em site sério.
+   Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+.hero { background: linear-gradient(135deg, #0f2a44, #1d4166); }
+.vidro {
+  background: rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(255 255 255 / 0.25);
+  backdrop-filter: blur(12px);
+  border-radius: 1rem;
+  color: #fff;
+}
+
+/* # Border-radius e sombras consistentes (elevação): escala de raio e de sombra em variáveis */
+/* Escolha UM estilo: raio pequeno (4–8px) = sério/corporativo; médio
+   (12–16px) = moderno; pílula (999px) só em botões e selos. Sombras em 2
+   ou 3 níveis (repouso, hover, modal), suaves (opacidade 0.05–0.15),
+   nunca preto forte. Defina em variáveis e não use valores soltos.
+   Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+:root {
+  --raio-p: 0.5rem; --raio: 1rem; --raio-pilula: 999px;
+  --sombra-1: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 12px rgb(0 0 0 / 0.06);
+  --sombra-2: 0 12px 32px rgb(0 0 0 / 0.12);
+  --sombra-3: 0 24px 60px rgb(0 0 0 / 0.2);
+}
+.card { border-radius: var(--raio); box-shadow: var(--sombra-1); }
+.card:hover { box-shadow: var(--sombra-2); }
+.selo { border-radius: var(--raio-pilula); }

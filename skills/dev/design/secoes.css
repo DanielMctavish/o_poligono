@@ -1,0 +1,75 @@
+/* # Seção hero (topo, banner principal) bonita para landing page: título grande, subtítulo, botões CTA, fundo com degradê */
+/* HTML: <header class="hero"><div class="hero__conteudo">
+   <h1>Fale inglês com confiança em 6 meses</h1>
+   <p class="hero__texto">Aulas ao vivo com professores nativos.</p><div class="hero__acoes">
+   <a class="botao" href="#contato">Agende uma aula grátis</a>
+   <a class="botao botao--contorno" href="#cursos">Ver cursos</a></div></div></header>
+   Página nova: index.html (com <link> para styles.css) + este CSS no styles.css. */
+.hero { min-height: min(85svh, 46rem); display: grid; align-items: center; padding: 6rem 1.5rem; color: var(--cor-sobre-primaria);
+  background: linear-gradient(135deg, var(--cor-primaria), var(--cor-primaria-escura)); }
+.hero__conteudo { max-width: 70rem; margin-inline: auto; }
+.hero h1 { font-family: var(--fonte-titulo); font-size: clamp(2.5rem, 1.6rem + 4vw, 4.5rem);
+  line-height: 1.05; max-width: 16ch; margin: 1rem 0; }
+.hero__texto { font-size: 1.25rem; max-width: 50ch; }
+.hero__acoes { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
+.botao { display: inline-block; padding: 0.95rem 1.6rem; border-radius: 0.6rem; font-weight: 600;
+  text-decoration: none; color: var(--cor-sobre-destaque); background: var(--cor-destaque);
+  border: 2px solid transparent; transition: transform 150ms; }
+.botao:hover { transform: translateY(-2px); }
+.botao:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.botao--contorno { background: transparent; color: inherit; border-color: currentColor; }
+
+/* # Cards de serviços bonitos (seção de serviços, áreas de atuação, especialidades) em grid responsivo com ícone e hover */
+/* HTML: <section class="servicos" id="servicos"><h2>Nossos serviços</h2>
+   <div class="servicos__grade"><article class="servico"><span class="servico__icone">📊</span>
+   <h3>Abertura de empresa</h3><p>CNPJ pronto em até 10 dias.</p><a href="#contato">Saiba mais →</a></article>
+   ...</div></section>  3 a 6 cards; o grid vira 1 coluna no celular sozinho.
+   Página nova: index.html (com <link> para styles.css) + este CSS no styles.css. */
+.servicos { max-width: 72rem; margin-inline: auto; padding: clamp(4rem, 8vw, 6rem) 1.5rem; }
+.servicos h2 { font-family: var(--fonte-titulo); font-size: clamp(1.8rem, 1.4rem + 1.5vw, 2.6rem); text-align: center; margin: 0 0 3rem; }
+.servicos__grade { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); }
+.servico { padding: 2rem; background: var(--cor-superficie); border: 1px solid rgb(0 0 0 / 0.06); border-radius: 1rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.06); transition: transform 200ms, box-shadow 200ms; }
+.servico:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgb(0 0 0 / 0.12); }
+.servico__icone { display: grid; place-items: center; width: 3.25rem; height: 3.25rem; font-size: 1.6rem;
+  border-radius: 0.9rem; background: color-mix(in srgb, var(--cor-primaria) 12%, transparent); }
+.servico h3 { margin: 1.25rem 0 0.5rem; }
+.servico p { color: var(--cor-texto-suave); }
+.servico a { color: inherit; font-weight: 600; text-decoration-color: var(--cor-destaque); text-underline-offset: 4px; }
+
+/* # Seção de depoimentos de clientes bonita (prova social, avaliações, testemunhos) com estrelas e iniciais */
+/* HTML: <section class="depoimentos"><h2>O que dizem nossos clientes</h2><div class="depoimentos__grade">
+   <figure class="depoimento"><p class="depoimento__estrelas" aria-label="5 de 5 estrelas">★★★★★</p>
+   <blockquote>"Atendimento impecável."</blockquote><figcaption><span class="depoimento__avatar">MC</span>
+   <span><strong>Mariana Costa</strong><small>Campinas, SP</small></span></figcaption></figure>
+   ...</div></section>  Nome, cidade e frase curta: depoimento real vende.
+   Página nova: index.html (com <link> para styles.css) + este CSS no styles.css. */
+.depoimentos { padding: clamp(4rem, 8vw, 6rem) 1.5rem; text-align: center; }
+.depoimentos h2 { font-family: var(--fonte-titulo); font-size: clamp(1.8rem, 1.4rem + 1.5vw, 2.6rem); margin: 0 0 3rem; }
+.depoimentos__grade { display: grid; gap: 1.5rem; max-width: 72rem; margin-inline: auto; text-align: left;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); }
+.depoimento { margin: 0; padding: 2rem; display: flex; flex-direction: column; gap: 1rem;
+  background: var(--cor-superficie); border-radius: 1rem; box-shadow: 0 8px 30px rgb(0 0 0 / 0.07); }
+.depoimento__estrelas { margin: 0; color: #e0a106; letter-spacing: 0.15em; }
+.depoimento blockquote { margin: 0; font-size: 1.1rem; flex: 1; }
+.depoimento figcaption { display: flex; align-items: center; gap: 0.75rem; }
+.depoimento small { display: block; color: var(--cor-texto-suave); }
+.depoimento__avatar { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%;
+  font-weight: 700; color: var(--cor-sobre-primaria); background: var(--cor-primaria); }
+
+/* # Landing page completa de uma página: ordem das seções (navbar, hero, serviços, sobre, depoimentos, CTA, contato, rodapé) */
+/* Ordem que vende: 1 navbar (logo + links + botão), 2 hero (promessa +
+   CTA), 3 serviços/cardápio/produtos em cards, 4 sobre (história, foto,
+   números: "15 anos", "+2.000 clientes"), 5 depoimentos, 6 faixa de CTA
+   (fundo da cor primária, uma frase + botão), 7 contato (formulário ou
+   WhatsApp, endereço, mapa), 8 rodapé. Alterne o fundo das seções para
+   dar ritmo. Use as receitas de cada seção com as mesmas variáveis da
+   paleta do nicho; textos reais do negócio. Faixa de CTA: */
+.faixa-cta { padding: 4rem 1.5rem; text-align: center; color: var(--cor-sobre-primaria); background: var(--cor-primaria); }
+.faixa-cta h2 { font-family: var(--fonte-titulo); font-size: clamp(1.8rem, 1.4rem + 1.5vw, 2.6rem); margin: 0 0 1.5rem; }
+.sobre { display: grid; gap: 3rem; align-items: center; max-width: 72rem; margin-inline: auto; padding: clamp(4rem, 8vw, 6rem) 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
+.sobre img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 1rem; }
+/* <section class="faixa-cta"><h2>Reserve sua mesa para sexta</h2><a class="botao" href="#contato">Reservar agora</a></section>
+   <section class="sobre"><img src="https://picsum.photos/seed/casa/800/600" alt="Salão do restaurante">
+   <div><h2>Nossa história</h2><p>Desde 1998...</p></div></section> */

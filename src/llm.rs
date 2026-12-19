@@ -10,6 +10,8 @@
 
 mod browser;
 mod catalog;
+mod context;
+mod hint;
 pub mod console;
 mod jsx;
 mod nudge;

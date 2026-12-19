@@ -34,6 +34,7 @@ const PLACE: &[&str] = &[
     "localhost", "diretorio", "app", "aplicacao", "site", "repositorio", "comando", "pagina", "paginas", "landing",
     "tela", "telas", "html", "css", "index", "layout", "visual", "codigo", "componente", "formulario", "secao",
     "estilizacao", "estilo", "design", "cores", "fonte", "botao", "cabecalho", "rodape", "menu",
+    "hero", "navbar", "card", "cards", "banner", "depoimentos", "precos", "modal", "botoes",
 ];
 /// Crítica ao que foi feito ("ficou simples", "tá feio"): é um pedido para melhorar ou corrigir.
 const VERDICT: &[&str] = &[
@@ -52,7 +53,12 @@ const DOMAINS: &[(&str, &[&str])] = &[
         "dotenv", "worker_threads"]),
     ("css", &["css", "flexbox", "flex", "grid", "tailwind", "seletor", "seletores", "estilo", "estilos", "estilizar",
         "estilizacao", "centralizar", "responsivo", "responsiva", "animacao", "animacoes", "cor", "cores", "sass",
-        "scss", "breakpoint", "layout", "visual", "bonita", "bonito", "landing"]),
+        "scss", "breakpoint", "layout"]),
+    ("html", &["html", "semantica", "semantico", "semanticas", "tag", "tags", "formulario", "formularios", "input",
+        "inputs", "label", "acessibilidade", "acessivel", "aria", "seo", "meta", "dialog", "details", "tabela"]),
+    ("design", &["design", "ux", "ui", "bonito", "bonita", "bonitos", "bonitas", "chamativo", "chamativa", "moderno",
+        "moderna", "profissional", "elegante", "landing", "hero", "cta", "paleta", "tipografia", "visual",
+        "identidade", "simples", "feio", "feia", "basico", "basica", "sofisticado", "sofisticada", "premium"]),
     ("rust", &["rust", "cargo", "borrow", "ownership", "trait", "traits", "lifetime", "lifetimes", "crate", "crates",
         "tokio", "serde", "rustc", "clippy"]),
 ];
@@ -88,6 +94,10 @@ pub fn of(question: &str, history: &[(String, String)]) -> Scope {
     if text::normalize(question).contains("event loop") && !domains.contains(&"node") {
         domains.push("node");
     }
+    // design se faz com CSS: as lições de CSS valem junto
+    if domains.contains(&"design") && !domains.contains(&"css") {
+        domains.push("css");
+    }
     Scope { task, domains, project }
 }
 
@@ -116,7 +126,7 @@ fn stack(p: &Path) -> Vec<&'static str> {
     if pkg.is_empty() {
         // site estático: só HTML/CSS/JS na pasta
         let web = std::fs::read_dir(r).map(|rd| rd.flatten().any(|e| e.path().extension().is_some_and(|x| x == "html" || x == "css")));
-        return if web.unwrap_or(false) { vec!["css"] } else { out };
+        return if web.unwrap_or(false) { vec!["html", "css", "design"] } else { out };
     }
     if pkg.contains("\"react\"") {
         out.push("react");

@@ -1,0 +1,32 @@
+<!-- # Modal com a tag dialog (showModal, fechar, Esc) e acordeão de perguntas frequentes com details e summary -->
+<!-- dialog: abre com showModal() (fica por cima, prende o foco, Esc fecha
+     e o foco volta ao botão). Fechar sem JS: botão dentro de
+     <form method="dialog">. Fundo escuro: dialog::backdrop no CSS.
+     Acordeão (FAQ): <details> + <summary> abre e fecha sem JS e já é
+     acessível; o atributo name igual faz só um ficar aberto por vez.
+     Pergunta sem tarefa? Responda COM o código completo (HTML, CSS e o JS de abrir) num bloco de código, não só texto. -->
+<button type="button" id="abrir">Ver horários</button>
+<dialog id="modal" aria-labelledby="t-modal">
+  <h2 id="t-modal">Horários</h2>
+  <p>Seg a sex, 8h às 18h.</p>
+  <form method="dialog"><button>Fechar</button></form>
+</dialog>
+
+<details name="faq" open>
+  <summary>Aceitam convênio?</summary>
+  <p>Sim, os principais convênios odontológicos.</p>
+</details>
+<details name="faq">
+  <summary>Precisa agendar?</summary>
+  <p>Sim, pelo WhatsApp ou telefone.</p>
+</details>
+
+<style>
+  dialog { border: 0; border-radius: 0.75rem; padding: 1.5rem; max-width: 28rem; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+  summary { cursor: pointer; font-weight: 600; padding: 0.75rem 0; }
+</style>
+<script>
+  const modal = document.querySelector('#modal');
+  document.querySelector('#abrir').addEventListener('click', () => modal.showModal());
+</script>

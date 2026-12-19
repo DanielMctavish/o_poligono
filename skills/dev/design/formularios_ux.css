@@ -1,0 +1,21 @@
+/* # Boas práticas de UX em formulários: label visível, erro inline, área de toque de 44px, poucos campos */
+/* 1 Peça só o necessário (cada campo a mais derruba conversão).
+   2 Label VISÍVEL em cima do campo (placeholder some ao digitar).
+   3 type e autocomplete certos (email, tel) = teclado certo e preenchimento.
+   4 Erro inline, ao lado do campo, dizendo como corrigir ("Use o formato
+     00000-000"), só depois de o usuário sair do campo (:user-invalid);
+     não pinte tudo de vermelho ao abrir.
+   5 Alvo de toque ≥ 44x44px (campos e botões com min-height 3rem).
+   6 Uma coluna; botão com verbo ("Quero meu orçamento"); feedback ao
+     enviar (desabilite e mostre "Enviando...").
+   Pergunta sem tarefa? Responda COM HTML e CSS num bloco de código, não só texto. */
+.campo { display: grid; gap: 0.35rem; margin-bottom: 1.25rem; }
+.campo label { font-weight: 600; }
+.campo input { min-height: 3rem; padding: 0.75rem 1rem; font: inherit; border: 1.5px solid #cbd5e1; border-radius: 0.6rem; }
+.campo input:focus-visible { outline: 3px solid #0f766e; outline-offset: 1px; }
+.campo input:user-invalid { border-color: #b42318; }
+.campo .erro { display: none; color: #b42318; font-size: 0.9rem; }
+.campo input:user-invalid + .erro { display: block; }
+/* <div class="campo"><label for="cep">CEP</label>
+   <input id="cep" name="cep" inputmode="numeric" autocomplete="postal-code" required pattern="[0-9]{5}-?[0-9]{3}">
+   <small class="erro">Use o formato 00000-000.</small></div> */

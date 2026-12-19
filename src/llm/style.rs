@@ -41,6 +41,54 @@ pub fn check(path: &Path) -> String {
     out
 }
 
+/// Fatos do HTML, para o modelo não afirmar o contrário ("já está semântico"): o que falta
+/// de estrutura e de acessibilidade. Vazio se não for .html.
+pub fn audit(path: &Path) -> String {
+    if path.extension().is_none_or(|e| e != "html") {
+        return String::new();
+    }
+    let Ok(html) = std::fs::read_to_string(path) else { return String::new() };
+    let low = html.to_lowercase();
+    let count = |tag: &str| low.matches(&format!("<{tag}")).count();
+    let tag = |t: &str| low.matches(&format!("<{t}>")).count() + low.matches(&format!("<{t} ")).count();
+    let mut bad = Vec::new();
+    let missing: Vec<&str> = ["header", "nav", "main", "footer"].into_iter().filter(|t| tag(t) == 0).collect();
+    if !missing.is_empty() {
+        bad.push(format!("sem <{}>", missing.join(">, <")));
+    }
+    let divs = tag("div");
+    if divs >= 6 && tag("section") + tag("article") == 0 {
+        bad.push(format!("{divs} <div> e nenhum <section>/<article>"));
+    }
+    match tag("h1") {
+        0 => bad.push("nenhum <h1>".into()),
+        1 => {}
+        n => bad.push(format!("{n} <h1> (o normal é 1)")),
+    }
+    if low.contains("<html") && !low.split("<html").nth(1).unwrap_or("").split('>').next().unwrap_or("").contains("lang=") {
+        bad.push("<html> sem lang".into());
+    }
+    if !low.contains("name=\"viewport\"") {
+        bad.push("sem <meta name=\"viewport\">".into());
+    }
+    let imgs = low.split("<img").skip(1).filter(|t| !t.split('>').next().unwrap_or("").contains("alt=")).count();
+    if imgs > 0 {
+        bad.push(format!("{imgs} <img> sem alt"));
+    }
+    let fields = low.split("<input").skip(1).filter(|t| {
+        let t = t.split('>').next().unwrap_or("");
+        !["hidden", "submit", "button"].iter().any(|k| t.contains(&format!("type=\"{k}\"")))
+    }).count() + count("textarea") + count("select");
+    if fields > tag("label") {
+        bad.push(format!("{fields} campos de formulário e {} <label>", tag("label")));
+    }
+    if bad.is_empty() {
+        "\nAUDITORIA HTML (fatos do arquivo): estrutura semântica ok (header, nav, main, footer; um h1; lang; viewport).".into()
+    } else {
+        format!("\nAUDITORIA HTML (fatos do arquivo, não diga o contrário): {}.", bad.join("; "))
+    }
+}
+
 /// Páginas .html da pasta (e da de cima, para css/ ou styles/), com o texto.
 fn pages(dir: &Path) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
@@ -143,6 +191,11 @@ mod tests {
         assert_eq!(check(&d.join("styles.css")), "");
         std::fs::write(d.join("index.html"), "<link href=\"css/site.css\" rel=\"stylesheet\">").unwrap();
         assert!(check(&d.join("index.html")).contains("css/site.css"));
+        std::fs::write(d.join("e.html"), "<html><body><div><div>x</div><div></div><div></div><div></div><div></div></div><input id=a></body></html>").unwrap();
+        let a = audit(&d.join("e.html"));
+        assert!(a.contains("sem <header>, <nav>, <main>, <footer>") && a.contains("6 <div>") && a.contains("sem lang") && a.contains("1 campos"), "{a}");
+        std::fs::write(d.join("ok.html"), "<html lang=\"pt-BR\"><meta name=\"viewport\"><header><nav></nav></header><main><h1>x</h1></main><footer></footer></html>").unwrap();
+        assert!(audit(&d.join("ok.html")).contains("ok"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

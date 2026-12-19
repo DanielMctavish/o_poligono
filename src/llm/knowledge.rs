@@ -37,7 +37,7 @@ fn walk(path: &Path, root: &Path, out: &mut Vec<Lesson>) {
         }
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
         let readme = p.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("readme"));
-        if readme || !matches!(ext, "rs" | "md" | "txt" | "css" | "js" | "jsx" | "ts" | "tsx") {
+        if readme || !matches!(ext, "rs" | "md" | "txt" | "css" | "html" | "js" | "jsx" | "ts" | "tsx") {
             continue;
         }
         let Ok(body) = std::fs::read_to_string(&p) else { continue };
@@ -52,7 +52,8 @@ fn split(source: &str, body: &str, out: &mut Vec<Lesson>) {
     let mut cur: Option<Lesson> = None;
     for line in body.lines() {
         let t = line.trim_start();
-        let css = t.strip_prefix("/* # ").map(|x| x.trim_end().trim_end_matches("*/")); // lições em .css
+        let css = t.strip_prefix("/* # ").map(|x| x.trim_end().trim_end_matches("*/")) // lições em .css
+            .or_else(|| t.strip_prefix("<!-- # ").map(|x| x.trim_end().trim_end_matches("-->"))); // e em .html
         let title = t.strip_prefix("// # ").or_else(|| t.strip_prefix("//! # ")).or_else(|| t.strip_prefix("# ")).or(css);
         if let Some(title) = title {
             out.extend(cur.take());
@@ -70,10 +71,11 @@ fn split(source: &str, body: &str, out: &mut Vec<Lesson>) {
 /// O texto explicativo da lição: num .rs/.js/.ts, os comentários `//`; num .css, os
 /// `/* */`; nos outros, tudo.
 fn prose_of(l: &Lesson) -> String {
-    if l.source.ends_with(".css") {
+    if l.source.ends_with(".css") || l.source.ends_with(".html") {
+        let (open, close) = if l.source.ends_with(".css") { ("/*", "*/") } else { ("<!--", "-->") };
         let mut out = String::new();
-        for part in l.text.split("/*").skip(1) {
-            out.push_str(part.split("*/").next().unwrap_or(""));
+        for part in l.text.split(open).skip(1) {
+            out.push_str(part.split(close).next().unwrap_or(""));
             out.push('\n');
         }
         return out;

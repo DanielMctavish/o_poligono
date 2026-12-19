@@ -1,0 +1,69 @@
+/* # Formulário de contato bonito com validação (orçamento, agendamento, fale conosco): labels, erros inline, campos grandes */
+/* Label visível, type certo, required, campos de 3rem (toque fácil), erro
+   só depois de mexer (:user-invalid), mensagem logo abaixo do campo. HTML:
+   <section class="contato" id="contato"><form class="form"><h2>Peça seu orçamento</h2>
+   <div class="campo"><label for="email">E-mail</label><input id="email" name="email"
+   type="email" autocomplete="email" required><small class="campo__erro">E-mail inválido.</small></div>
+   ... (nome, telefone type="tel", <textarea> mensagem)
+   <button class="form__botao" type="submit">Quero meu orçamento</button></form></section>
+   Página nova: index.html (com <link> para styles.css) + este CSS no styles.css. */
+.contato { padding: clamp(4rem, 8vw, 6rem) 1.5rem; }
+.form { max-width: 36rem; margin-inline: auto; display: grid; gap: 1.25rem; padding: clamp(1.5rem, 4vw, 2.5rem);
+  background: var(--cor-superficie); border-radius: 1rem; box-shadow: 0 12px 40px rgb(0 0 0 / 0.08); }
+.form h2 { font-family: var(--fonte-titulo); margin: 0; }
+.campo { display: grid; gap: 0.35rem; }
+.campo label { font-weight: 600; }
+.campo input, .campo textarea { min-height: 3rem; padding: 0.75rem 1rem; font: inherit; color: inherit;
+  background: var(--cor-fundo); border: 1.5px solid rgb(0 0 0 / 0.15); border-radius: 0.6rem; }
+.campo :focus-visible { outline: 3px solid color-mix(in srgb, var(--cor-primaria) 40%, transparent); border-color: var(--cor-primaria); }
+.campo__erro { display: none; color: #b42318; }
+.campo :user-invalid { border-color: #b42318; }
+.campo :user-invalid + .campo__erro { display: block; }
+.form__botao { min-height: 3.25rem; font: inherit; font-weight: 700; color: var(--cor-sobre-destaque);
+  background: var(--cor-destaque); border: 0; border-radius: 0.6rem; cursor: pointer; }
+.form__botao:hover { filter: brightness(1.08); }
+.form__botao:focus-visible { outline: 3px solid var(--cor-primaria); outline-offset: 3px; }
+
+/* # Rodapé (footer) completo e bonito: logo, links, contato, redes sociais, endereço e copyright em colunas */
+/* HTML: <footer class="rodape"><div class="rodape__grade">
+   <div><p class="rodape__marca">Ateliê Verde</p><p>Paisagismo e jardins desde 2005.</p></div>
+   <nav aria-label="Rodapé"><h3>Links</h3><ul><li><a href="#projetos">Projetos</a></li>...</ul></nav>
+   <div><h3>Contato</h3><address>Rua das Flores, 100 – Curitiba<br><a href="tel:+554133334444">(41) 3333-4444</a></address></div>
+   <div><h3>Redes</h3><ul class="rodape__redes"><li><a href="https://instagram.com/x" aria-label="Instagram">Instagram</a></li>...</ul></div>
+   </div><p class="rodape__copy">© 2026 Ateliê Verde · CNPJ 00.000.000/0001-00</p></footer>
+   Página nova: index.html (com <link> para styles.css) + este CSS no styles.css. */
+.rodape { padding: 4rem 1.5rem 1.5rem; color: #c9d1d9; background: #0f1720; }
+.rodape__grade { display: grid; gap: 2.5rem; max-width: 72rem; margin-inline: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); }
+.rodape__marca { font-family: var(--fonte-titulo); font-size: 1.5rem; font-weight: 700; color: #fff; margin: 0 0 0.5rem; }
+.rodape h3 { font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; margin: 0 0 1rem; }
+.rodape ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.rodape address { font-style: normal; line-height: 1.8; }
+.rodape a { color: inherit; text-decoration: none; }
+.rodape a:hover { color: var(--cor-destaque); }
+.rodape a:focus-visible { outline: 2px solid var(--cor-destaque); outline-offset: 2px; }
+.rodape__copy { max-width: 72rem; margin: 3rem auto 0; padding-top: 1.5rem; font-size: 0.875rem;
+  border-top: 1px solid rgb(255 255 255 / 0.12); }
+
+/* # Navbar bonita (menu do topo) com logo, links e botão de destaque, fixa no topo e com hambúrguer no celular */
+/* Mobile first, só CSS (checkbox + label). HTML: <header class="nav">
+   <a class="nav__logo" href="#">Studio Lótus</a>
+   <input type="checkbox" id="menu" class="nav__toggle"><label for="menu" class="nav__burger" aria-label="Abrir menu">☰</label>
+   <ul class="nav__links"><li><a href="#aulas">Aulas</a></li>...
+   <li><a class="nav__cta" href="#contato">Fale conosco</a></li></ul></header>
+   Página nova: index.html (com <link> para styles.css) + este CSS no styles.css. */
+.nav { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; padding: 1rem 1.5rem; background: var(--cor-fundo); border-bottom: 1px solid rgb(127 127 127 / 0.2); }
+.nav__logo { font-family: var(--fonte-titulo); font-size: 1.35rem; font-weight: 800; color: var(--cor-texto); text-decoration: none; }
+.nav__toggle { position: absolute; opacity: 0; }
+.nav__burger { font-size: 1.6rem; cursor: pointer; }
+.nav__toggle:focus-visible + .nav__burger { outline: 2px solid var(--cor-primaria); }
+.nav__links { display: none; flex-basis: 100%; flex-direction: column; gap: 0.25rem; list-style: none; margin: 0; padding: 1rem 0 0; }
+.nav__toggle:checked ~ .nav__links { display: flex; }
+.nav__links a { display: block; padding: 0.6rem 0.9rem; border-radius: 0.5rem; color: var(--cor-texto); text-decoration: none; }
+.nav__links a:hover { background: color-mix(in srgb, var(--cor-primaria) 10%, transparent); }
+.nav__links .nav__cta { font-weight: 700; color: var(--cor-sobre-destaque); background: var(--cor-destaque); }
+@media (min-width: 48rem) {
+  .nav__burger { display: none; }
+  .nav__links { display: flex; flex-basis: auto; flex-direction: row; align-items: center; padding: 0; }
+}

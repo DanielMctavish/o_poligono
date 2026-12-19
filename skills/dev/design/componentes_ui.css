@@ -1,0 +1,68 @@
+/* # Botão CTA chamativo que converte (call to action), deixar botão mais chamativo: cor de destaque, tamanho, texto com verbo */
+/* O CTA é o único elemento com a cor de destaque (10% da paleta), com
+   contraste forte, grande (altura ≥ 48px, toque fácil), texto com VERBO
+   + benefício ("Agende sua avaliação grátis", não "Enviar"/"Clique
+   aqui"), no topo (hero) e repetido no fim da página. Estados sempre:
+   :hover (sobe/escurece), :active (afunda), :focus-visible (contorno
+   para teclado), :disabled. Microcópia de apoio embaixo reduz o medo
+   ("Sem compromisso · Resposta em 1h"). Pergunta sem tarefa? Responda COM HTML e CSS num bloco de código, não só texto. */
+.cta {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: 3rem;
+  padding: 1rem 1.75rem; font: inherit; font-size: 1.1rem; font-weight: 700;
+  color: #fff; background: #c2410c; border: 0; border-radius: 0.75rem; cursor: pointer;
+  text-decoration: none; box-shadow: 0 8px 20px rgb(194 65 12 / 0.35);
+  transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms;
+}
+.cta:hover { background: #9a3412; transform: translateY(-2px); box-shadow: 0 14px 28px rgb(194 65 12 / 0.4); }
+.cta:active { transform: translateY(0); box-shadow: 0 4px 10px rgb(194 65 12 / 0.3); }
+.cta:focus-visible { outline: 3px solid #c2410c; outline-offset: 3px; }
+.cta:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
+.cta__apoio { display: block; margin-top: 0.5rem; font-size: 0.875rem; color: #4b5563; }
+/* <a class="cta" href="#agendar">Agende sua avaliação grátis →</a>
+   <small class="cta__apoio">Sem compromisso · Resposta em 1h</small> */
+
+/* # Card bonito com sombra, elevação e hover (card de serviço, produto, post) */
+/* Card = fundo um tom acima do fundo da página, raio médio, borda 1px
+   bem suave + sombra leve em repouso; no hover sobe 4px e a sombra
+   cresce (elevação). Se o card inteiro é clicável, o link fica no título
+   e ::after cobre o card. Use transform (não margin/top) para animar.
+   Cada box-shadow com várias sombras separadas por VÍRGULA.
+   Pergunta sem tarefa? Responda COM HTML e CSS num bloco de código, não só texto. */
+.card {
+  position: relative; padding: 1.75rem; background: #fff;
+  border: 1px solid rgb(15 23 42 / 0.06); border-radius: 1rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px rgb(15 23 42 / 0.06);
+  transition: transform 200ms ease, box-shadow 200ms ease;
+}
+.card:hover { transform: translateY(-4px); box-shadow: 0 2px 4px rgb(15 23 42 / 0.06), 0 20px 40px rgb(15 23 42 / 0.12); }
+.card h3 a { color: inherit; text-decoration: none; }
+.card h3 a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.card:focus-within { outline: 3px solid #0f766e; outline-offset: 3px; }
+/* <article class="card"><h3><a href="/clareamento">Clareamento</a></h3><p>Até 3 tons mais brancos.</p></article> */
+
+/* # Microinterações e transições suaves no UI (hover, foco, entrada) respeitando prefers-reduced-motion */
+/* Microinteração = resposta pequena e rápida a uma ação: 150–250ms,
+   ease-out, animando só transform e opacity (leves). Exemplos: botão
+   que sobe no hover, card que eleva, link com sublinhado que cresce.
+   Quem pede menos movimento no sistema: desligue com a media query.
+   Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+.link { background: linear-gradient(currentColor 0 0) 0 100% / 0 2px no-repeat; transition: background-size 250ms ease-out; }
+.link:hover { background-size: 100% 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* # Estados de um botão no design: hover, active, focus-visible, disabled (e loading) — o que cada um mostra */
+/* Todo botão precisa de 4 estados visíveis: :hover (mouse em cima: um
+   tom mais escuro ou sobe 1–2px), :active (clicando: afunda, volta a
+   sombra), :focus-visible (navegação por teclado: contorno forte com
+   outline-offset; nunca outline: none sem substituto), :disabled
+   (opacidade ~0.5, cursor not-allowed, sem hover). Opcional: carregando
+   (aria-busy="true", texto "Enviando..."). Pergunta sem tarefa? Responda
+   COM este CSS num bloco de código, não só a lista. */
+.botao { padding: 0.8rem 1.5rem; font: inherit; font-weight: 600; color: #fff; background: #0f766e;
+  border: 0; border-radius: 0.6rem; cursor: pointer; transition: background-color 150ms, transform 150ms; }
+.botao:hover { background: #0b5852; transform: translateY(-1px); }
+.botao:active { transform: translateY(1px); }
+.botao:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
+.botao:disabled, .botao[aria-busy="true"] { opacity: 0.5; cursor: not-allowed; transform: none; }

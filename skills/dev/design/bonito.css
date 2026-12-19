@@ -1,0 +1,46 @@
+/* # Checklist para deixar página ou site mais bonito, profissional e moderno (estilização simples, básica, feia: o que mudar no CSS) */
+/* "Mais bonito" = estas 10 mudanças concretas, não só trocar uma cor:
+   1 FONTE: par título + texto da paleta do nicho (nunca só Arial/Times).
+   2 PALETA do nicho em variáveis :root (60% fundo off-white, 30% cor
+     primária, 10% destaque no CTA); texto quase preto, nunca cinza claro.
+   3 TAMANHOS: h1 grande com clamp(), h2 bem menor que h1, texto 1.0625rem,
+     line-height 1.6, parágrafo com max-width 65ch.
+   4 RESPIRO: seções com padding generoso (4–6rem em cima/baixo) e
+     conteúdo centralizado com max-width ~70rem.
+   5 TOPO de impacto: header/introdução com fundo da cor primária ou
+     degradê, título grande e o botão principal visível.
+   6 CARDS: fundo branco, raio 12–16px, borda 1px suave, sombra leve, e
+     hover que levanta.
+   7 BOTÕES: cor de destaque, padding 0.9rem 1.6rem, peso 600, raio, com
+     :hover, :focus-visible e transição.
+   8 RITMO: alterne o fundo das seções (claro / branco / escuro).
+   9 GRID responsivo nos itens repetidos (serviços, produtos), 1 coluna
+     no celular.
+   10 RODAPÉ escuro com texto suave.
+   Aplique tudo nas classes e tags que o HTML JÁ TEM. Pergunta sem tarefa? Responda COM o CSS num bloco de código. */
+
+/* # CSS base por tags para página HTML simples ficar profissional (header, main, section, footer, h1, h2, p, botão) */
+/* Funciona em quase toda página porque estiliza TAGS. Troque .botao pela
+   classe que os links/botões do HTML têm, e use o :root da paleta do
+   nicho (este :root é só exemplo). Cards: a classe dos itens repetidos do HTML. */
+:root { --cor-fundo: #f6f7f4; --cor-superficie: #fff; --cor-texto: #1d2b2a;
+  --cor-texto-suave: #55625f; --cor-primaria: #1f4f4a; --cor-destaque: #d9822b;
+  --cor-sobre-destaque: #1d1d1d; --fonte-titulo: Georgia, serif; --fonte-texto: system-ui, sans-serif; }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: var(--fonte-texto); font-size: 1.0625rem; line-height: 1.6;
+  color: var(--cor-texto); background: var(--cor-fundo); }
+h1, h2, h3 { font-family: var(--fonte-titulo); line-height: 1.15; margin: 0 0 0.75rem; }
+h1 { font-size: clamp(2.25rem, 1.5rem + 3vw, 3.75rem); }
+h2 { font-size: clamp(1.6rem, 1.3rem + 1.2vw, 2.25rem); color: var(--cor-primaria); }
+p { max-width: 65ch; }
+header { padding: clamp(3rem, 8vw, 6rem) 1.5rem; text-align: center;
+  color: #fff; background: linear-gradient(135deg, var(--cor-primaria), #10302c); }
+header p { margin-inline: auto; opacity: 0.85; }
+main > section { padding: clamp(3rem, 7vw, 5rem) max(1.5rem, (100% - 70rem) / 2); }
+main > section:nth-of-type(even) { background: var(--cor-superficie); }
+.botao { display: inline-block; padding: 0.9rem 1.6rem; border-radius: 0.6rem; font-weight: 600;
+  text-decoration: none; color: var(--cor-sobre-destaque); background: var(--cor-destaque);
+  transition: transform 150ms, box-shadow 150ms; }
+.botao:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgb(0 0 0 / 0.18); }
+.botao:focus-visible { outline: 3px solid var(--cor-destaque); outline-offset: 3px; }
+footer { padding: 2rem 1.5rem; text-align: center; color: #c9d4d1; background: #13201e; }

@@ -37,10 +37,22 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     let mut nudged = false; // já pediu de novo depois de uma volta vazia
     let started = std::time::SystemTime::now(); // arquivos mudados depois disto são desta tarefa (npm create incluso)
     let (mut last_bad, mut warned, mut promised, mut acted) = (false, false, false, false); // falhou / avisou / prometeu sem fazer
-    for step in 0..=steps {
-        let offer = step < steps && (term || searches < MAX_TOOLS) && refused < 2;
-        let tools = super::catalog::tools(web && searches < MAX_TOOLS, term);
-        let Some((id, name, args)) = turn(&msgs, slot, offer.then_some(tools))? else {
+    let (mut limit, mut squeezed, mut seen) = (steps, false, Vec::new()); // limit cresce uma vez: passos acabaram sem nada feito
+    for step in 0..=steps + 3 {
+        if step > limit {
+            break;
+        }
+        let offer = step < limit && (term || searches < MAX_TOOLS) && refused < 2;
+        let tools = offer.then(|| super::catalog::tools(web && searches < MAX_TOOLS, term));
+        let got = match turn(&msgs, slot, tools.clone()) {
+            Err(e) if e == "LLM erro 400" && !squeezed => {
+                squeezed = true; // a LLM recusou o tamanho: espreme o histórico e tenta de novo
+                super::context::squeeze(&mut msgs);
+                turn(&msgs, slot, tools)?
+            }
+            r => r?,
+        };
+        let Some((id, name, args)) = got else {
             // terminou sem nada visível (vazio, ou um <think> que nunca fechou): pede de novo, uma vez
             let empty = slot.lock().map_or(false, |s| super::clean(&s.raw).trim().is_empty());
             if empty && !nudged {
@@ -56,8 +68,9 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
                 warned = true; // ia dizer "pronto" logo depois de uma falha: uma chance de refazer ou de admitir
                 super::nudge::retry(&mut msgs, slot, super::nudge::FAILED)?;
                 continue;
-            } else if let Some(w) = (offer && term && !promised).then(|| slot.lock().ok().and_then(|s| super::nudge::why(&super::clean(&s.raw), acted))).flatten() {
+            } else if let Some(w) = (term && !promised).then(|| slot.lock().ok().and_then(|s| super::nudge::why(&super::clean(&s.raw), acted))).flatten() {
                 promised = true; // "vou abrir..." sem abrir, ou passos para o usuário fazer: uma chance de ele mesmo fazer
+                limit = limit.max(step + 3); // se os passos tinham acabado, ganha mais 3 para fazer
                 super::nudge::retry(&mut msgs, slot, w)?;
                 continue;
             }
@@ -67,7 +80,9 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
         if name == CUT {
             refused += 1; // dois cortes seguidos: as ferramentas saem e ele responde em texto
         }
-        let result = if name == CUT {
+        let result = if let Some(r) = super::nudge::again(&name, &args, &mut seen) {
+            r
+        } else if name == CUT {
             "SUA CHAMADA FOI CORTADA no limite de tamanho e NADA foi feito. Divida em partes menores: um arquivo \
              mais curto, ou crie o essencial e complete depois com editar_arquivo.".to_string()
         } else if name == "terminal" {
@@ -106,9 +121,11 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
             searches += 1;
             web::run(&name, &args, question, slot)
         };
+        let full = files::resolve(v["caminho"].as_str().unwrap_or("").trim());
         let result = if (name == "escrever_arquivo" || name == "editar_arquivo") && !result.starts_with("N") {
-            let full = files::resolve(v["caminho"].as_str().unwrap_or("").trim());
-            result + &super::jsx::check(&full) + &super::jsx::build(&full) + &super::style::check(&full)
+            result + &super::jsx::check(&full) + &super::jsx::build(&full) + &super::style::check(&full) + &super::style::audit(&full)
+        } else if name == "ler_arquivo" && !result.starts_with("O usuário") {
+            result + &super::style::audit(&full) // fatos do HTML: ele não pode dizer que já está semântico
         } else {
             result
         };
@@ -122,7 +139,7 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
         let call = json!({ "id": id, "type": "function", "function": { "name": name, "arguments": args } });
         msgs.push(json!({ "role": "assistant", "content": "", "tool_calls": [call] }));
         msgs.push(json!({ "role": "tool", "tool_call_id": id, "content": result }));
-        lighten(&mut msgs, &base, &mut written);
+        super::context::lighten(&mut msgs, &base, &mut written);
     }
     Ok(())
 }
@@ -143,33 +160,6 @@ fn browse(name: &str, v: &Value, slot: &Slot) -> String {
     super::note(slot, what);
     let r = if name == "clicar" { browser::click(&arg("texto")) } else { browser::type_in(&arg("campo"), &arg("texto"), v["enviar"] == true) };
     r.unwrap_or_else(|e| format!("Não consegui: {e}"))
-}
-
-/// Histórico leve (o contexto é curto): só as 2 últimas gravações de arquivo
-/// ficam inteiras; as anteriores saem e viram uma lista com o esqueleto no
-/// fim das instruções (nunca um resumo no lugar do conteúdo, que o modelo
-/// imitaria). Saídas antigas do terminal ficam só com o começo e o fim.
-fn lighten(msgs: &mut Vec<Value>, base: &str, written: &mut Vec<String>) {
-    let called = |m: &Value| m["tool_calls"][0]["function"]["name"].as_str().map(str::to_string);
-    let writes: Vec<usize> = (0..msgs.len()).filter(|&i| called(&msgs[i]).as_deref() == Some("escrever_arquivo")).collect();
-    if writes.len() > 2 {
-        let i = writes[0];
-        let args = msgs[i]["tool_calls"][0]["function"]["arguments"].as_str().unwrap_or("{}").to_string();
-        let v: Value = serde_json::from_str(&args).unwrap_or(Value::Null);
-        written.push(files::summary(&v));
-        msgs.drain(i..(i + 2).min(msgs.len()));
-        msgs[0]["content"] = Value::String(format!(
-            "{base}\n\nARQUIVOS QUE VOCÊ JÁ GRAVOU NESTA TAREFA (o conteúdo saiu do contexto; para reler, use terminal com cat):\n{}",
-            written.join("\n")
-        ));
-    }
-    let reads = ["terminal", "ler_arquivo", "procurar", "estrutura"];
-    let runs: Vec<usize> = (0..msgs.len()).filter(|&i| called(&msgs[i]).is_some_and(|n| reads.contains(&n.as_str()))).collect();
-    for &i in runs.iter().rev().skip(1) {
-        if let Some(text) = msgs.get(i + 1).and_then(|m| m["content"].as_str()).map(str::to_string) {
-            msgs[i + 1]["content"] = Value::String(files::shrink(&text, 900));
-        }
-    }
 }
 
 /// Uma volta com o modelo: publica o texto e devolve a chamada, se houver

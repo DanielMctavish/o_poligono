@@ -8,14 +8,15 @@ CONSULTA". Não é preciso recompilar: salvou o arquivo, já vale na próxima pe
 ## Pastas
 
 - `dev/rust/` — programação em Rust. Outras linguagens: `dev/<linguagem>/`
-  (`dev/css/`, `dev/node/`, `dev/react/`...).
+  (`dev/css/`, `dev/node/`, `dev/react/`, `dev/html/`, `dev/design/`...).
 - `web/` — como pesquisar e acessar a internet com as ferramentas `buscar` e `abrir`.
 - `terminal/` — como usar a ferramenta `terminal` (comandos do macOS/zsh, encadear passos, ler saídas).
 
 ## Formato
 
 Arquivos `.rs`, `.js`, `.jsx`, `.ts`, `.tsx` (título `// # ...`, explicação em
-comentários `//`), `.css` (título `/* # ... */`, explicação em `/* */`), ou
+comentários `//`), `.css` (título `/* # ... */`, explicação em `/* */`), `.html` (título `<!-- # ... -->`,
+explicação em `<!-- -->`), ou
 `.md`/`.txt` (título `# ...`). Cada lição começa numa linha de título:
 
 ```rust

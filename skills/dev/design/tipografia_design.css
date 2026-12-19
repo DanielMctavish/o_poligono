@@ -1,0 +1,41 @@
+/* # Escala tipográfica fluida com clamp() (tamanho de fonte responsivo para h1, h2, h3 e texto) */
+/* clamp(MÍNIMO, PREFERIDO, MÁXIMO): o valor do meio PRECISA ter vw
+   (ex.: 1.5rem + 3vw), senão não flui: clamp(1.2rem, 2rem, 2.5rem) é só
+   2rem fixo. Uma escala (cada nível ~1.25x o anterior) dá hierarquia:
+   h1 bem maior que h2, h2 maior que h3; texto 1rem a 1.125rem. Títulos
+   com line-height menor (1.1–1.2) que o texto (1.5–1.7). Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+:root {
+  --fs-texto: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
+  --fs-h3: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+  --fs-h2: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem);
+  --fs-h1: clamp(2.5rem, 1.6rem + 4vw, 4.5rem);
+}
+body { font-size: var(--fs-texto); line-height: 1.6; }
+h1 { font-size: var(--fs-h1); line-height: 1.05; letter-spacing: -0.02em; }
+h2 { font-size: var(--fs-h2); line-height: 1.15; }
+h3 { font-size: var(--fs-h3); line-height: 1.25; }
+
+/* # Comprimento da linha de texto (largura ideal 60–75 caracteres, ch) e line-height para leitura confortável */
+/* "Tamanho da linha" é a LARGURA do parágrafo, não o tamanho da fonte:
+   45–75 caracteres por linha (ideal ~65). Em CSS: max-width: 65ch no
+   parágrafo (ch = largura do "0"). Linha longa demais cansa (o olho se
+   perde na volta); curta demais quebra o ritmo. line-height do texto:
+   1.5 a 1.7; títulos 1.1–1.2. Espaço entre parágrafos ~1em. Fonte do
+   texto: 16–18px (1rem–1.125rem). Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+p, li { max-width: 65ch; line-height: 1.65; }
+p + p { margin-top: 1em; }
+.centralizado p { margin-inline: auto; }   /* texto centralizado: centralize o bloco */
+
+/* # Combinar fontes (font pairing): pares de Google Fonts para títulos e texto, profissional e moderno */
+/* Regra: no máximo 2 famílias, com CONTRASTE (serifada no título + sem
+   serifa no texto, ou duas sem serifa de pesos bem diferentes). Pares
+   que funcionam: Playfair Display + Inter (elegante, advocacia), Fraunces
+   + Nunito Sans (aconchegante, café), Space Grotesk + Inter (tech),
+   Oswald + Inter (esporte), Cormorant Garamond + Montserrat (moda,
+   beleza), DM Serif Display + DM Sans (portfólio), Nunito + Inter
+   (saúde). Carregue no topo do CSS e sempre com fonte reserva. Evite
+   Arial/Times/Comic Sans e 3+ fontes. Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;600&display=swap");
+:root { --fonte-titulo: "Playfair Display", Georgia, serif; --fonte-texto: "Inter", system-ui, sans-serif; }
+body { font-family: var(--fonte-texto); }
+h1, h2, h3 { font-family: var(--fonte-titulo); font-weight: 700; }

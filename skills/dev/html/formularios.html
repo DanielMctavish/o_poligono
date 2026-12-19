@@ -1,0 +1,76 @@
+<!-- # Formulário HTML completo e acessível: label for, tipos de input, autocomplete, fieldset e legend -->
+<!-- Todo campo tem <label for="id"> visível (placeholder não substitui
+     label: some ao digitar). type certo abre o teclado certo no celular:
+     email, tel, date, number, url, password. autocomplete preenche sozinho
+     (name, email, tel). fieldset + legend agrupam campos relacionados,
+     principalmente radios e checkboxes (a legend é a pergunta do grupo).
+     Pergunta sem tarefa? Responda COM o código completo num bloco de código, não só texto. -->
+<form action="/enviar" method="post">
+  <label for="nome">Nome</label>
+  <input id="nome" name="nome" type="text" autocomplete="name" required>
+
+  <label for="email">E-mail</label>
+  <input id="email" name="email" type="email" autocomplete="email" required>
+
+  <label for="tel">WhatsApp</label>
+  <input id="tel" name="tel" type="tel" autocomplete="tel" inputmode="tel">
+
+  <fieldset>
+    <legend>Como prefere ser contatado?</legend>
+    <label><input type="radio" name="canal" value="email" checked> E-mail</label>
+    <label><input type="radio" name="canal" value="whats"> WhatsApp</label>
+  </fieldset>
+
+  <label><input type="checkbox" name="termos" required> Li e aceito os termos</label>
+  <button type="submit">Enviar</button>
+</form>
+
+<!-- # Validação de formulário HTML: required, pattern, minlength e mensagem de erro personalizada (setCustomValidity) -->
+<!-- Valide primeiro com atributos (o navegador barra o envio sozinho):
+     required, type="email", minlength, pattern (regex do valor INTEIRO,
+     sem / / e sem ^$). O title aparece junto da mensagem padrão. Para
+     trocar a mensagem: setCustomValidity no evento input/invalid (string
+     vazia = válido). Não use alert(). Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. -->
+<form>
+  <label for="cep">CEP</label>
+  <input id="cep" name="cep" required pattern="[0-9]{5}-?[0-9]{3}" title="Formato 00000-000">
+  <button type="submit">Enviar</button>
+</form>
+<script>
+  const cep = document.querySelector('#cep');
+  cep.addEventListener('invalid', () => {
+    cep.setCustomValidity(cep.validity.valueMissing ? 'Informe o CEP.' : 'CEP no formato 00000-000.');
+  });
+  cep.addEventListener('input', () => cep.setCustomValidity(''));
+</script>
+
+<!-- # Por que type="button" em botão dentro de form (botão que envia o formulário sem querer) -->
+<!-- Dentro de um <form>, <button> SEM type é type="submit": clicar em
+     "Mostrar senha" ou "Adicionar item" envia o formulário e recarrega a
+     página. Regra: o botão de enviar leva type="submit"; todo outro botão
+     do form leva type="button". Pergunta sem tarefa? Responda COM o exemplo num bloco de código, não só texto. -->
+<form>
+  <label for="senha">Senha</label>
+  <input id="senha" type="password">
+  <button type="button" onclick="senha.type = senha.type === 'password' ? 'text' : 'password'">Mostrar senha</button>
+  <button type="submit">Entrar</button>
+</form>
+
+<!-- # fieldset e legend: quando usar para agrupar campos do formulário (radio, checkbox, endereço) -->
+<!-- Use <fieldset> para agrupar campos que respondem a UMA pergunta ou
+     formam um bloco (radios, checkboxes, "Endereço", "Dados do cartão"). A
+     <legend> é o título do grupo: o leitor de tela lê "Forma de pagamento,
+     Pix" em cada opção. Radios/checkboxes soltos sem fieldset perdem a
+     pergunta. Não use fieldset em volta de um campo só. Pergunta sem
+     tarefa? Responda COM o exemplo num bloco de código, não só texto. -->
+<fieldset>
+  <legend>Forma de pagamento</legend>
+  <label><input type="radio" name="pagamento" value="pix" required> Pix</label>
+  <label><input type="radio" name="pagamento" value="cartao"> Cartão</label>
+  <label><input type="radio" name="pagamento" value="boleto"> Boleto</label>
+</fieldset>
+<fieldset>
+  <legend>Endereço de entrega</legend>
+  <label for="cep">CEP</label> <input id="cep" name="cep" autocomplete="postal-code">
+  <label for="rua">Rua</label> <input id="rua" name="rua" autocomplete="address-line1">
+</fieldset>

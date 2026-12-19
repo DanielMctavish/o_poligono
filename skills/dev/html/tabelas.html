@@ -1,0 +1,26 @@
+<!-- # Tabela HTML acessível: caption, thead, th com scope (col e row), tbody, e tabela responsiva no celular -->
+<!-- Tabela só para DADOS (nunca para layout). caption = título da
+     tabela (o leitor de tela anuncia). th scope="col" no cabeçalho das
+     colunas e th scope="row" no primeiro campo de cada linha. No celular,
+     envolva numa div com overflow-x: auto (rola de lado sem quebrar a
+     página). Pergunta sem tarefa? Responda COM HTML e CSS num bloco de código, não só texto. -->
+<div class="tabela-rolagem">
+  <table>
+    <caption>Horários das aulas</caption>
+    <thead>
+      <tr><th scope="col">Aula</th><th scope="col">Segunda</th><th scope="col">Quarta</th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">Pilates</th><td>8h</td><td>18h</td></tr>
+      <tr><th scope="row">Yoga</th><td>10h</td><td>19h</td></tr>
+    </tbody>
+  </table>
+</div>
+<style>
+  .tabela-rolagem { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 30rem; }
+  caption { text-align: left; font-weight: 700; padding-bottom: 0.5rem; }
+  th, td { padding: 0.75rem 1rem; border-bottom: 1px solid #e5e7eb; text-align: left; }
+  thead th { background: #f3f4f6; }
+  tbody tr:hover { background: #f9fafb; }
+</style>

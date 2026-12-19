@@ -1,0 +1,43 @@
+/* # Contraste de cores acessível (WCAG AA 4.5:1): texto legível, texto claro difícil de ler, cinza claro, botão amarelo com texto branco */
+/* AA: texto normal precisa de contraste ≥ 4.5:1 com o fundo; texto
+   grande (≥24px, ou ≥19px negrito) e ícones ≥ 3:1. Erros comuns: cinza
+   claro (#bbb, #ccc) em fundo branco (~1.9:1), texto branco em amarelo ou
+   verde-claro (~1.1:1), texto sobre foto sem película escura. Conserto:
+   texto quase preto (#1f2937) em fundo claro; cinza "suave" no máximo
+   #4b5563; em botão claro (amarelo, dourado) o texto é ESCURO; sobre foto,
+   gradiente escuro por cima. Teste no DevTools (inspecionar a cor mostra
+   a razão) ou em webaim.org/resources/contrastchecker. Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+body { color: #1f2937; background: #ffffff; }          /* 14.7:1 */
+.texto-suave { color: #4b5563; }                        /* 7.6:1 */
+.botao-amarelo { background: #facc15; color: #111827; } /* 12:1 (branco daria 1.5:1) */
+.hero-foto { color: #fff;
+  background: linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.55)), url(foto.jpg) center / cover; }
+
+/* # Regra 60-30-10 das cores na interface (cor dominante, secundária e de destaque) */
+/* 60% cor dominante (fundo neutro: off-white ou escuro), 30% secundária
+   (a cor da marca: header, títulos, seções alternadas), 10% destaque
+   (só no que deve chamar o clique: CTA, selo, preço). Se o destaque
+   aparece em tudo, nada se destaca. Em CSS: três variáveis e cada uma no
+   seu papel. Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+:root { --dominante: #f7f5f0; --secundaria: #0f2a44; --destaque: #b8893b; }
+body { background: var(--dominante); }                     /* 60% */
+header, footer, h2 { color: var(--secundaria); }           /* 30% */
+.botao-principal, .selo { background: var(--destaque); }   /* 10% */
+
+/* # Tema escuro elegante (dark mode bonito): cores do fundo, texto, cards e destaque para site */
+/* Escuro elegante não é #000 com #fff (cansa e "vibra"): fundo quase
+   preto levemente colorido, cards um tom acima, texto off-white, texto
+   suave cinza-quente, e UM acento (dourado, âmbar, verde-sálvia) em
+   botões e preços. Sombras quase não aparecem: use borda sutil
+   rgb(255 255 255 / 0.08). Para trocar o tema de um site que já existe,
+   mude as cores nas regras que ele já tem (ou nas variáveis do :root).
+   Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. */
+:root {
+  --cor-fundo: #14110f; --cor-superficie: #1e1a17; --cor-borda: rgb(255 255 255 / 0.08);
+  --cor-texto: #f3ede6; --cor-texto-suave: #b5aba1;
+  --cor-destaque: #d4a259; --cor-sobre-destaque: #14110f;
+  color-scheme: dark;
+}
+body { background: var(--cor-fundo); color: var(--cor-texto); }
+.card { background: var(--cor-superficie); border: 1px solid var(--cor-borda); }
+.botao { background: var(--cor-destaque); color: var(--cor-sobre-destaque); }

@@ -1,0 +1,135 @@
+/* # Paleta de cores e fontes por nicho: como escolher (cores do negócio, 60-30-10, variáveis CSS prontas) */
+/* Cada nicho tem cores e fontes que passam a mensagem certa; azul
+   #007bff e Arial servem para nada em especial. Escolha o bloco do nicho
+   (lições "Paleta ... para site de ...") e cole no TOPO do styles.css: o
+   @import da fonte é a 1ª linha, depois o :root. Use os nomes
+   iguais em todo o CSS: --cor-fundo (60% da tela), --cor-superficie
+   (cards), --cor-texto, --cor-texto-suave, --cor-primaria (30%: header,
+   títulos, botões) e --cor-sobre-primaria (texto em cima dela), --cor-destaque (10%: CTA, selo, detalhe), --cor-sobre-destaque
+   (texto em cima do destaque), --fonte-titulo, --fonte-texto. Pergunta sem tarefa? Responda COM o bloco completo com os hex num bloco de código, não só texto. */
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de advocacia, advogado, escritório jurídico, contabilidade, consultoria (azul-marinho e dourado, fonte serifada) */
+/* Seriedade: azul-marinho, dourado só no CTA, fundo off-white, título serifado. Pergunta? Responda com
+   este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600&display=swap");
+:root {
+  --cor-fundo: #f7f5f0; --cor-superficie: #ffffff;
+  --cor-texto: #1c2430; --cor-texto-suave: #5b6472;
+  --cor-primaria: #0f2a44; --cor-primaria-escura: #0a1d30; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #b8893b; --cor-sobre-destaque: #0f2a44;
+  --fonte-titulo: "Playfair Display", Georgia, serif;
+  --fonte-texto: "Inter", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de clínica, saúde, dentista, odontologia, psicólogo, nutricionista, fisioterapia (verde-azulado suave) */
+/* Calma e confiança: verde-azulado, fundo bem claro, coral no CTA. Pergunta? Responda com
+   este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&family=Inter:wght@400;500;600&display=swap");
+:root {
+  --cor-fundo: #f4fbfa; --cor-superficie: #ffffff;
+  --cor-texto: #12302d; --cor-texto-suave: #4f6b68;
+  --cor-primaria: #0f766e; --cor-primaria-escura: #0b5852; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #c4473b; --cor-sobre-destaque: #ffffff;
+  --fonte-titulo: "Nunito", system-ui, sans-serif;
+  --fonte-texto: "Inter", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de restaurante, pizzaria, cantina italiana, hamburgueria, bar (cores quentes) */
+/* Abre o apetite: vermelho-tomate, mostarda e creme; serifa com personalidade. Pergunta? Responda com
+   este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,600&family=Lato:wght@400;700&display=swap");
+:root {
+  --cor-fundo: #fff8ef; --cor-superficie: #ffffff;
+  --cor-texto: #2b1d14; --cor-texto-suave: #6b5647;
+  --cor-primaria: #8f2318; --cor-primaria-escura: #6d1a12; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #e3a33b; --cor-sobre-destaque: #2b1d14;
+  --fonte-titulo: "Playfair Display", Georgia, serif;
+  --fonte-texto: "Lato", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de padaria, cafeteria, café, confeitaria, doceria (marrom café, creme e caramelo) */
+/* Aconchego: marrom café, creme e caramelo. Pergunta? Responda com
+   este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:wght@600;800&family=Nunito+Sans:wght@400;600&display=swap");
+:root {
+  --cor-fundo: #fbf6ef; --cor-superficie: #ffffff;
+  --cor-texto: #2e2018; --cor-texto-suave: #6e5b4e;
+  --cor-primaria: #5b3a24; --cor-primaria-escura: #452b1a; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #d08c3c; --cor-sobre-destaque: #2e2018;
+  --fonte-titulo: "Fraunces", Georgia, serif;
+  --fonte-texto: "Nunito Sans", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de academia, crossfit, personal trainer, esporte, luta (preto com amarelo ou laranja, fonte forte) */
+/* Energia: quase preto, grafite, amarelo vibrante (texto PRETO nele), título condensado. Pergunta? Responda com
+   este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;500;600&display=swap");
+:root {
+  --cor-fundo: #0e0e10; --cor-superficie: #1a1a1e;
+  --cor-texto: #f4f4f5; --cor-texto-suave: #a1a1aa;
+  --cor-primaria: #26262b; --cor-primaria-escura: #0e0e10; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #facc15; --cor-sobre-destaque: #111111;
+  --fonte-titulo: "Oswald", Impact, sans-serif;
+  --fonte-texto: "Inter", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de tecnologia, startup, SaaS, app, agência de marketing digital, software (escuro com acento neon) */
+/* Moderno: azul-noite, violeta nos botões, ciano neon só em detalhes. Pergunta? Responda com
+   este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap");
+:root {
+  --cor-fundo: #0b1020; --cor-superficie: #141b30;
+  --cor-texto: #e6e9f2; --cor-texto-suave: #9aa3b8;
+  --cor-primaria: #7c3aed; --cor-primaria-escura: #6d28d9; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #22d3ee; --cor-sobre-destaque: #0b1020;
+  --fonte-titulo: "Space Grotesk", system-ui, sans-serif;
+  --fonte-texto: "Inter", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de salão de beleza, estética, moda, loja de roupas, joias, noivas (rosé, nude, elegante) */
+/* Pergunta? Responda com este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600&display=swap");
+:root {
+  --cor-fundo: #fcf7f5; --cor-superficie: #ffffff;
+  --cor-texto: #2d1f22; --cor-texto-suave: #6f5a5e;
+  --cor-primaria: #8e3b4f; --cor-primaria-escura: #6f2c3d; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #c99a86; --cor-sobre-destaque: #2d1f22;
+  --fonte-titulo: "Cormorant Garamond", Georgia, serif;
+  --fonte-texto: "Montserrat", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de imobiliária, construtora, arquitetura, corretor de imóveis (azul petróleo e terracota) */
+/* Pergunta? Responda com este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap");
+:root {
+  --cor-fundo: #f6f7f5; --cor-superficie: #ffffff;
+  --cor-texto: #1b2a33; --cor-texto-suave: #5a6870;
+  --cor-primaria: #1f4e5f; --cor-primaria-escura: #173b48; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #b5532a; --cor-sobre-destaque: #ffffff;
+  --fonte-titulo: "Manrope", system-ui, sans-serif;
+  --fonte-texto: "Manrope", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de fotografia, fotógrafo, portfólio, designer, arquiteto (minimalista preto e branco com um acento) */
+/* Pergunta? Responda com este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500;700&display=swap");
+:root {
+  --cor-fundo: #faf9f7; --cor-superficie: #ffffff;
+  --cor-texto: #141414; --cor-texto-suave: #5f5f5f;
+  --cor-primaria: #141414; --cor-primaria-escura: #000000; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #c8431c; --cor-sobre-destaque: #ffffff;
+  --fonte-titulo: "DM Serif Display", Georgia, serif;
+  --fonte-texto: "DM Sans", system-ui, sans-serif;
+}
+
+/* # Paleta de cores e fontes bonitas para site, página ou landing de pet shop, veterinário, banho e tosa, escola infantil (alegre e amigável) */
+/* Pergunta? Responda com este bloco (hex). Tarefa? Cole no topo do styles.css. */
+@import url("https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;600&display=swap");
+:root {
+  --cor-fundo: #fffaf2; --cor-superficie: #ffffff;
+  --cor-texto: #263238; --cor-texto-suave: #5f6b70;
+  --cor-primaria: #2a7f62; --cor-primaria-escura: #1f634c; --cor-sobre-primaria: #ffffff;
+  --cor-destaque: #f28c28; --cor-sobre-destaque: #1d1d1d;
+  --fonte-titulo: "Baloo 2", system-ui, sans-serif;
+  --fonte-texto: "Nunito", system-ui, sans-serif;
+}

@@ -48,6 +48,22 @@ pub fn bad(name: &str, result: &str) -> bool {
         || (name == "terminal" && !quiet && result.contains("CÓDIGO DE SAÍDA: ") && !result.contains("CÓDIGO DE SAÍDA: 0\n"))
 }
 
+/// A mesma busca de novo, ou buscas demais: não roda, e manda agir com o que já tem.
+pub fn again(name: &str, args: &str, seen: &mut Vec<String>) -> Option<String> {
+    if !matches!(name, "procurar" | "estrutura") {
+        return None;
+    }
+    let key = format!("{name} {}", args.split_whitespace().collect::<String>().to_lowercase());
+    if seen.contains(&key) {
+        return Some(format!("NÃO REPETIDO: você já chamou {name} exatamente assim nesta tarefa; o resultado é o mesmo \
+            que está acima. Use o que já tem: ler_arquivo no arquivo certo e editar_arquivo."));
+    }
+    let n = seen.iter().filter(|k| k.starts_with("procurar ")).count();
+    seen.push(key);
+    (name == "procurar" && n >= 4).then(|| "NÃO EXECUTADO: você já procurou 4 vezes nesta tarefa. Pare de procurar: \
+        leia o arquivo com ler_arquivo e faça a mudança com editar_arquivo (ou escrever_arquivo, se o arquivo for novo).".into())
+}
+
 /// O aviso que cabe a uma resposta final, se ela não bate com o que foi feito.
 pub fn why(text: &str, acted: bool) -> Option<&'static str> {
     if promised(text) {
@@ -111,5 +127,12 @@ mod tests {
         assert!(!super::acted("terminal", "COMANDO: cd x && ls -la\nPASTA: /\nCÓDIGO DE SAÍDA: 0\n"));
         assert!(super::bad("terminal", "COMANDO: npm install\nPASTA: /\nCÓDIGO DE SAÍDA: 254\n"));
         assert!(!super::bad("terminal", "COMANDO: grep -r x .\nPASTA: /\nCÓDIGO DE SAÍDA: 1\n"));
+        let mut seen = Vec::new();
+        assert!(super::again("procurar", r#"{"texto":"cabecalho"}"#, &mut seen).is_none());
+        assert!(super::again("procurar", r#"{"texto": "cabecalho"}"#, &mut seen).is_some_and(|r| r.starts_with("NÃO REPETIDO")));
+        for t in ["a", "b", "c"] {
+            assert!(super::again("procurar", &format!(r#"{{"texto":"{t}"}}"#), &mut seen).is_none());
+        }
+        assert!(super::again("procurar", r#"{"texto":"d"}"#, &mut seen).is_some_and(|r| r.contains("4 vezes")));
     }
 }

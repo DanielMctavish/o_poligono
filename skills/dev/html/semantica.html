@@ -1,0 +1,47 @@
+<!-- # Títulos h1 a h6 em ordem (hierarquia de headings): um h1 por página, não pular nível -->
+<!-- Os títulos formam o sumário da página (leitor de tela e Google navegam
+     por eles). Regras: um <h1> por página (o assunto principal); depois h2
+     para cada seção, h3 dentro do h2... sem pular nível (h2 -> h4 é erro).
+     Escolha o nível pela HIERARQUIA, não pelo tamanho: o tamanho se ajusta
+     no CSS. Texto que só "parece título" (slogan) é <p>. Pergunta sem tarefa? Responda COM um exemplo de código como este num bloco de código, não só texto. -->
+<body>
+  <header><h1>Clínica Sorriso</h1><p>Odontologia para toda a família</p></header>
+  <main>
+    <section>
+      <h2>Tratamentos</h2>
+      <article><h3>Clareamento</h3><p>Resultado em 3 sessões.</p></article>
+      <article><h3>Implantes</h3><p>Com avaliação gratuita.</p></article>
+    </section>
+    <section><h2>Contato</h2><p>(11) 3333-4444</p></section>
+  </main>
+</body>
+
+<!-- # div, section ou article: quando usar cada tag HTML (semântica) -->
+<!-- <div>: caixa genérica, sem significado; use só para layout/estilo.
+     <section>: um bloco temático da página, COM título (h2): "Serviços",
+     "Depoimentos". <article>: conteúdo que faz sentido sozinho, que
+     poderia ser copiado para outro lugar: post, card de produto,
+     depoimento, notícia. Pergunta-teste: tem título próprio? section.
+     Faz sentido fora da página? article. Só para estilizar? div.
+     Pergunta sem tarefa? Responda COM o exemplo num bloco de código, não só texto. -->
+<section class="depoimentos">
+  <h2>O que dizem nossos clientes</h2>
+  <div class="grade">            <!-- div: só para o grid do CSS -->
+    <article class="depoimento">
+      <blockquote><p>"Atendimento impecável."</p></blockquote>
+      <p>— Ana, São Paulo</p>
+    </article>
+  </div>
+</section>
+
+<!-- # Quando usar button e quando usar link (tag a) -->
+<!-- Leva a outro lugar (outra página, âncora #secao, WhatsApp, download)?
+     É <a href>. Faz uma ação na própria página (abrir modal, enviar
+     dados, alternar menu, curtir)? É <button>. Nunca <div onclick>
+     nem <a href="#"> como botão: não recebe Tab nem Enter, e o leitor de
+     tela não anuncia. Um link pode PARECER botão (class="botao" no CSS).
+     Pergunta sem tarefa? Responda COM o exemplo num bloco de código, não só texto. -->
+<a class="botao" href="#contato">Agende uma consulta</a>
+<a class="botao" href="https://wa.me/5511999999999">Falar no WhatsApp</a>
+<button type="button" class="botao" id="abrir-menu" aria-expanded="false">Menu</button>
+<form><button type="submit" class="botao">Enviar</button></form>

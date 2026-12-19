@@ -1,0 +1,49 @@
+<!-- # Texto alternativo (alt) de imagem: como escrever, e imagem decorativa com alt vazio -->
+<!-- O alt é o que o leitor de tela fala e o que aparece se a imagem não
+     carregar. Imagem que INFORMA: descreva o que importa no contexto, curto,
+     sem "imagem de" ("Dra. Paula atendendo uma paciente"). Imagem que é
+     LINK: descreva o destino ("Página inicial"). Imagem DECORATIVA (fundo,
+     ornamento, ícone ao lado de texto que já diz tudo): alt="" vazio, nunca
+     sem o atributo e nunca alt="imagem". Pergunta sem tarefa? Responda COM os exemplos num bloco de código, não só texto. -->
+<img src="dra-paula.jpg" alt="Dra. Paula examinando o sorriso de uma paciente" width="600" height="400">
+<a href="/"><img src="logo.svg" alt="Clínica Sorriso – página inicial"></a>
+<img src="ornamento.svg" alt="">
+
+<!-- # aria-label vs label visível, e quando usar ARIA (role) -->
+<!-- Regra 1 do ARIA: se existe tag nativa, use a tag (button, nav, label),
+     não role. Label visível é sempre melhor (todos leem). aria-label só
+     para controle SEM texto visível: botão de ícone (☰, ×, lupa). Ele
+     substitui o texto falado e só funciona em elementos interativos ou
+     landmarks (em <div>/<span> comuns é ignorado). aria-labelledby aponta
+     para um texto que já existe; aria-expanded diz se o menu está aberto.
+     Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. -->
+<label for="busca">Buscar</label> <input id="busca" type="search">
+<button type="button" aria-label="Fechar">×</button>
+<button type="button" aria-expanded="false" aria-controls="menu" aria-label="Abrir menu">☰</button>
+<nav aria-label="Rodapé"> ... </nav>
+
+<!-- # Landmarks e role no HTML: header, nav, main, aside, footer já são landmarks -->
+<!-- Landmarks são as regiões que o leitor de tela lista para pular direto:
+     banner (<header> do topo), navigation (<nav>), main (<main>, um só),
+     complementary (<aside>), contentinfo (<footer> do topo), search
+     (<search> ou <form role="search">). Usando essas tags você NÃO precisa
+     de role. role só serve quando não dá para trocar a tag (ex.: HTML
+     legado com <div class="menu"> vira role="navigation"). Dois <nav>?
+     Diferencie com aria-label. Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. -->
+<header>...</header>
+<nav aria-label="Principal">...</nav>
+<main id="conteudo">...</main>
+<footer>...</footer>
+<div class="menu-antigo" role="navigation" aria-label="Secundário">...</div>
+
+<!-- # Skip link: link "pular para o conteúdo" que aparece no foco (Tab) -->
+<!-- Primeiro elemento do <body>: quem navega por teclado aperta Tab e pula
+     o menu. Fica escondido FORA da tela (não display:none, senão não
+     recebe foco) e aparece no :focus. O alvo é o <main id="conteudo">.
+     Pergunta sem tarefa? Responda COM HTML e CSS completos num bloco de código, não só texto. -->
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<style>
+  .pular { position: absolute; left: 1rem; top: -3rem; padding: 0.5rem 1rem;
+    background: #111827; color: #fff; border-radius: 0.5rem; z-index: 100; }
+  .pular:focus { top: 1rem; }
+</style>

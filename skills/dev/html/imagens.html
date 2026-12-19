@@ -1,0 +1,34 @@
+<!-- # Imagem responsiva: srcset com w e sizes, picture (formato/recorte), loading lazy, width e height -->
+<!-- srcset com largura real (480w, 960w) + sizes (quanto a imagem ocupa
+     na tela): o navegador baixa a menor que serve. <picture> com <source>
+     só para trocar FORMATO (avif/webp) ou RECORTE por tela. width/height
+     evitam o pulo do layout (CLS). loading="lazy" em imagens abaixo da
+     dobra; a do topo (hero) não, e leva fetchpriority="high". Sempre alt.
+     Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. -->
+<img src="sala-960.jpg"
+     srcset="sala-480.jpg 480w, sala-960.jpg 960w, sala-1600.jpg 1600w"
+     sizes="(min-width: 64rem) 50vw, 100vw"
+     width="960" height="640" alt="Recepção da clínica" loading="lazy">
+
+<picture>
+  <source type="image/avif" srcset="hero.avif">
+  <source type="image/webp" srcset="hero.webp">
+  <img src="hero.jpg" width="1600" height="900" alt="Equipe da clínica" fetchpriority="high">
+</picture>
+
+<!-- # Mapa do Google Maps (iframe) acessível e responsivo: title, loading lazy, aspect-ratio -->
+<!-- Google Maps > Compartilhar > Incorporar um mapa > copiar o src. Todo
+     iframe precisa de title (é o nome que o leitor de tela anuncia).
+     loading="lazy" (o mapa é pesado). Para ficar responsivo: width 100% e
+     aspect-ratio no CSS, sem width/height fixos. Junto, ponha o endereço
+     em texto (o mapa não é lido por leitor de tela). Pergunta sem tarefa? Responda COM o código completo num bloco de código, não só texto. -->
+<section aria-labelledby="t-local">
+  <h2 id="t-local">Como chegar</h2>
+  <address>Av. Paulista, 1000 – São Paulo, SP</address>
+  <iframe class="mapa" title="Mapa: Av. Paulista, 1000, São Paulo"
+    src="https://www.google.com/maps?q=Av.+Paulista,+1000,+S%C3%A3o+Paulo&output=embed"
+    loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+</section>
+<style>
+  .mapa { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 0.75rem; }
+</style>

@@ -256,7 +256,7 @@ fn edit(p: &Path, old: &str, new: &str, slot: &Slot) -> String {
             let at: Vec<String> = text.match_indices(old.as_str()).take(6).map(|(i, _)| (text[..i].lines().count().max(1)).to_string()).collect();
             return format!("NÃO EDITADO: o trecho aparece {n} vezes (linhas {}). Inclua linhas vizinhas para ele ficar único.", at.join(", "));
         }
-        return format!("NÃO EDITADO: não encontrei o trecho em {shown}. Leia de novo com ler_arquivo e copie exatamente (sem os números de linha).");
+        return format!("NÃO EDITADO: não encontrei o trecho em {shown}.{}", super::hint::closest(&text, &old));
     };
     let line = text[..start].lines().count().max(1);
     let what = format!("editar {shown} (linha {line}):  {}  →  {}", squash(&text[start..end]), squash(&new));

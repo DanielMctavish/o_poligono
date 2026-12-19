@@ -1,0 +1,35 @@
+<!-- # O que colocar no head do HTML: charset, meta viewport, title, meta description, lang, favicon, open graph (WhatsApp) -->
+<!-- lang no <html> (leitor de tela e tradutor). charset UTF-8 primeiro.
+     viewport: sem ele o celular mostra a página miniaturizada (o CSS
+     responsivo não funciona). title (~60 letras) e description (~155) são
+     o que o Google mostra. Favicon: ícone da aba. Open Graph: título,
+     descrição e imagem do card quando o link é colado no WhatsApp,
+     Instagram, LinkedIn (imagem 1200x630, URL absoluta https). O CSS entra
+     com <link rel="stylesheet">. Pergunta sem tarefa? Responda COM o head completo num bloco de código, não só texto. -->
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clínica Sorriso | Dentista em Campinas</title>
+  <meta name="description" content="Clareamento, implantes e ortodontia em Campinas. Agende sua avaliação gratuita pelo WhatsApp.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="Clínica Sorriso | Dentista em Campinas">
+  <meta property="og:description" content="Agende sua avaliação gratuita.">
+  <meta property="og:image" content="https://clinicasorriso.com.br/og.jpg">
+  <meta property="og:url" content="https://clinicasorriso.com.br/">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>...</body>
+</html>
+
+<!-- # Link de WhatsApp (wa.me) e de telefone (tel:), e-mail (mailto:) -->
+<!-- WhatsApp: https://wa.me/ + país + DDD + número, só dígitos (sem +,
+     espaço ou traço); texto pronto em ?text= codificado (espaço = %20).
+     Telefone: tel:+55... (no celular abre o discador). E-mail: mailto:.
+     Links externos em nova aba: target="_blank" rel="noopener".
+     Pergunta sem tarefa? Responda COM o código num bloco de código, não só texto. -->
+<a href="https://wa.me/5511987654321?text=Ol%C3%A1%2C%20quero%20agendar" target="_blank" rel="noopener">Falar no WhatsApp</a>
+<a href="tel:+5511987654321">(11) 98765-4321</a>
+<a href="mailto:contato@clinica.com.br">contato@clinica.com.br</a>

@@ -1,0 +1,28 @@
+/* # Tabela de preços bonita com 3 planos e o plano do meio em destaque (pricing, planos, mensalidade) */
+/* HTML: <section class="precos"><h2>Planos</h2><div class="precos__grade">
+   <article class="plano"><h3>Avulso</h3><p class="plano__preco">R$ 49<span>/dia</span></p>
+   <ul><li>Mesa compartilhada</li><li>Wi-Fi e café</li></ul><a class="plano__botao" href="#">Assinar</a></article>
+   <article class="plano plano--destaque"><p class="plano__selo">Mais escolhido</p><h3>Mensal</h3>...</article>
+   <article class="plano">...</article></div></section>
+   Cards (article), não <table>. Página nova: index.html (com <link> para
+   styles.css) + este CSS no styles.css; cores do :root = paleta do nicho.
+   Os textos e preços do exemplo são de um coworking: troque TODOS pelos
+   do negócio pedido. */
+:root { --cor-fundo: #f8fafc; --cor-superficie: #fff; --cor-primaria: #1e293b; --cor-sobre-primaria: #fff;
+  --cor-destaque: #f59e0b; --cor-sobre-destaque: #111827; --fonte-titulo: system-ui, sans-serif; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--cor-fundo); }
+.precos { padding: clamp(4rem, 8vw, 6rem) 1.5rem; text-align: center; }
+.precos h2 { font-family: var(--fonte-titulo); font-size: clamp(1.8rem, 1.4rem + 1.5vw, 2.6rem); margin: 0; }
+.precos__grade { display: grid; gap: 1.5rem; max-width: 66rem; margin: 3rem auto 0; align-items: center;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
+.plano { position: relative; padding: 2.5rem 2rem; text-align: left; border-radius: 1.25rem;
+  background: var(--cor-superficie); border: 1px solid rgb(0 0 0 / 0.08); }
+.plano--destaque { color: var(--cor-sobre-primaria); background: var(--cor-primaria); transform: scale(1.05); box-shadow: 0 24px 50px rgb(0 0 0 / 0.25); outline: 2px solid var(--cor-destaque); }
+.plano__selo { position: absolute; top: -0.9rem; left: 50%; translate: -50%; margin: 0; padding: 0.3rem 1rem;
+  border-radius: 999px; font-size: 0.8rem; font-weight: 700; color: var(--cor-sobre-destaque); background: var(--cor-destaque); }
+.plano__preco { font-size: 2.75rem; font-weight: 800; margin: 0.5rem 0 1.5rem; }
+.plano ul { list-style: none; padding: 0; margin: 0 0 2rem; }
+.plano li::before { content: "✓ "; color: var(--cor-destaque); }
+.plano__botao { display: block; padding: 0.9rem; border-radius: 0.6rem; text-align: center; font-weight: 600;
+  text-decoration: none; color: var(--cor-sobre-destaque); background: var(--cor-destaque); }
+@media (max-width: 40rem) { .plano--destaque { transform: none; } }
