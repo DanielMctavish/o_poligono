@@ -149,17 +149,22 @@ fi
 
 # --- 5. quanto do modelo vai para a placa ----------------------------------
 etapa "5/5 Ajuste para a sua placa"
+# memória da conversa (llm/ctx): 24576 tokens deixam escrever 600+ linhas de uma vez e
+# ler 800; com o cache em q8_0 são uns 1,8 GB além dos 5 GB do modelo. 32768 se sobra placa.
 if [[ $CPU == 1 ]]; then
   echo 0 >llm/ngl
-  ok "modelo na CPU/RAM (llm/ngl = 0)"
+  echo 16384 >llm/ctx
+  ok "modelo na CPU/RAM (llm/ngl = 0, llm/ctx = 16384)"
 elif (( VRAM > 0 && VRAM < 7500 )); then
-  # o modelo inteiro (37 camadas) com o contexto pede uns 7 GB; com menos, parte fica na RAM
-  layers=$(( (VRAM - 1500) * 37 / 5500 )); (( layers < 0 )) && layers=0
+  # o modelo inteiro (37 camadas) com o contexto pede uns 7,5 GB; com menos, parte fica na RAM
+  layers=$(( (VRAM - 2500) * 37 / 5500 )); (( layers < 0 )) && layers=0
   echo "$layers" >llm/ngl
-  aviso "${VRAM} MB de memória na placa: $layers de 37 camadas na placa, o resto na RAM (llm/ngl = $layers)"
+  echo 16384 >llm/ctx
+  aviso "${VRAM} MB de memória na placa: $layers de 37 camadas na placa, o resto na RAM (llm/ngl = $layers, llm/ctx = 16384)"
 else
   echo 99 >llm/ngl
-  ok "o modelo inteiro na placa (llm/ngl = 99)"
+  if (( VRAM >= 11500 )); then echo 32768 >llm/ctx; else echo 24576 >llm/ctx; fi
+  ok "o modelo inteiro na placa (llm/ngl = 99, llm/ctx = $(cat llm/ctx))"
 fi
 
 echo

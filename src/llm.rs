@@ -8,6 +8,7 @@
 //! operadores, HTML), `shell` (o terminal do sistema) e `cli` (`--pergunta`,
 //! para testar sem a tela).
 
+mod brief;
 mod browser;
 mod catalog;
 mod context;

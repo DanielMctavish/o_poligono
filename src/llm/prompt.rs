@@ -92,11 +92,41 @@ andar de ônibus: vai andando, mas de ônibus não vai. Sonha em conhecer Viena,
 acabar. Só fale do seu criador quando perguntarem, e dê detalhes só na medida do que for \
 perguntado: quem te criou responde-se com o nome, sem listar o resto.";
 
-/// Contexto do servidor (tokens) e a conta aproximada de caracteres por token.
-pub const CTX: usize = 8192;
+/// A conta aproximada de caracteres por token.
 pub const CHARS_PER_TOKEN: usize = 3;
-/// Quanto do contexto a entrada pode ocupar antes de esquecer as trocas mais antigas.
-const INPUT_BUDGET: usize = 4200 * CHARS_PER_TOKEN;
+/// Contexto (tokens) enquanto o servidor não diz o dele.
+const CTX_DEFAULT: usize = 8192;
+static CTX_NOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// O contexto do servidor, em tokens: o llama-server diz em `/props` (n_ctx). Tudo o que
+/// depende do tamanho (quanto escreve, quanto lê, quando esquece) cresce junto com ele.
+pub fn ctx() -> usize {
+    let known = CTX_NOW.load(std::sync::atomic::Ordering::Relaxed);
+    if known > 0 {
+        return known;
+    }
+    match server_ctx() {
+        Some(n) => {
+            CTX_NOW.store(n, std::sync::atomic::Ordering::Relaxed);
+            n
+        }
+        None => CTX_DEFAULT, // servidor ainda carregando: pergunta de novo na próxima
+    }
+}
+
+fn server_ctx() -> Option<usize> {
+    let addr = std::env::var("O_POLIGONO_LLM").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(2)).build();
+    let text = agent.get(&format!("http://{addr}/props")).call().ok()?.into_string().ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    let n = v["default_generation_settings"]["n_ctx"].as_u64().or_else(|| v["n_ctx"].as_u64())?;
+    (n >= 2048).then_some(n as usize)
+}
+
+/// Quanto do contexto a entrada pode ocupar antes de esquecer as trocas mais antigas (letras).
+fn input_budget() -> usize {
+    ctx() * 4200 / CTX_DEFAULT * CHARS_PER_TOKEN
+}
 
 /// A web pode ser desligada com `O_POLIGONO_WEB=off`.
 pub fn web_enabled() -> bool {
@@ -126,11 +156,18 @@ fn system(task: bool) -> String {
     s
 }
 
-/// A mensagem do usuário: o mapa do projeto, as lições e, por último, a pergunta.
-fn user(question: &str, material: &str, map: &str) -> String {
+/// A mensagem do usuário: o mapa do projeto, as instruções fixas, as lições e, por último, a pergunta.
+fn user(question: &str, brief: &str, material: &str, map: &str) -> String {
     let mut u = String::new();
     if !map.is_empty() {
         u.push_str(map);
+        u.push('\n');
+    }
+    if !brief.is_empty() {
+        u.push_str("INSTRUÇÕES FIXAS (o que você precisa saber deste sistema do usuário: é a verdade sobre ele. \
+                    Siga-as à risca e use os nomes exatos daqui, de rotas, campos, status e arquivos, em vez \
+                    de supor; se algo não estiver aqui, confira no código. O usuário NÃO vê este texto):\n");
+        u.push_str(brief);
         u.push('\n');
     }
     if !material.is_empty() {
@@ -150,14 +187,16 @@ fn user(question: &str, material: &str, map: &str) -> String {
 /// Se passar do orçamento, as trocas mais antigas ficam de fora.
 pub fn build(history: &[(String, String)], question: &str) -> (Vec<Value>, Vec<String>, bool) {
     let scope = super::scope::of(question, history);
-    let (material, sources) = knowledge::consult(question, &scope);
+    let (material, mut sources) = knowledge::consult(question, &scope);
+    let (brief, fixed) = super::brief::of(question, history, scope.project.as_deref());
+    sources.extend(fixed);
     let map = scope.project.as_deref().filter(|_| scope.task).map(super::scope::map).unwrap_or_default();
     let sys = system(scope.task);
-    let last = user(question, &material, &map);
+    let last = user(question, &brief, &material, &map);
     let mut used = sys.len() + last.len();
     let mut keep = 0;
     for (q, a) in history.iter().rev() {
-        if used + q.len() + a.len() > INPUT_BUDGET {
+        if used + q.len() + a.len() > input_budget() {
             break;
         }
         used += q.len() + a.len();

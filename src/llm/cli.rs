@@ -22,7 +22,8 @@ pub fn run(flag: &str, question: &str) -> io::Result<()> {
         // só a busca de lições, sem a LLM: para ajustar títulos de skills/
         let scope = super::scope::of(question, &[]);
         println!("[modo: {}; assuntos: {:?}]", if scope.task { "tarefa" } else { "pergunta" }, scope.domains);
-        let (material, sources) = super::knowledge::consult(question, &scope);
+        let (material, mut sources) = super::knowledge::consult(question, &scope);
+        sources.extend(super::brief::of(question, &[], scope.project.as_deref()).1);
         for s in &sources {
             println!("[consultou: {s}]");
         }

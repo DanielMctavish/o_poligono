@@ -11,8 +11,10 @@ use serde_json::{json, Value};
 
 use super::{browser, files, prompt, shell, web, Slot};
 
-/// Até 3000 tokens de saída: mais de 1500 palavras em português.
-const MAX_TOKENS: usize = 3000;
+/// Teto de uma resposta: 3000 tokens com 8192 de contexto; com 24576, ~9800 (600+ linhas).
+fn max_tokens() -> usize {
+    (prompt::ctx() * 2 / 5).clamp(3000, 10_000)
+}
 /// Buscas/páginas por pergunta, no máximo.
 const MAX_TOOLS: usize = 3;
 /// Voltas com ferramentas por pergunta (o terminal pode precisar de vários passos).
@@ -175,7 +177,7 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call
     // as ferramentas também entram no prompt (~6000 letras no modo tarefa)
     let chars: usize = msgs.iter().map(|m| m.to_string().len()).sum::<usize>() + tools.as_ref().map_or(0, |t| t.to_string().len());
     // código e JSON gastam mais tokens por letra: a conta da saída é conservadora (2,5 letras/token)
-    let max = prompt::CTX.saturating_sub(chars * 2 / 5 + 160).clamp(256, MAX_TOKENS);
+    let max = prompt::ctx().saturating_sub(chars * 2 / 5 + 160).clamp(256, max_tokens());
     if std::env::var_os("O_POLIGONO_DEBUG").is_some() {
         eprintln!("[histórico: {} mensagens, ~{} tokens; saída até {max}]", msgs.len(), chars / prompt::CHARS_PER_TOKEN);
     }

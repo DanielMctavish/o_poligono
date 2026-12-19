@@ -113,7 +113,11 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         return push_padded(out, &line, d.cols);
     }
     let mode = if st.parallel { format!("{threads} threads") } else { "1 thread".to_string() };
-    let note = if st.stage == 8 && !st.gfx { " (terminal sem imagens: mostrando a 7)" } else { "" };
+    let note = match (st.stage == 8 && !st.gfx, cfg!(target_os = "linux")) {
+        (true, true) => " (terminal sem imagens: mostrando a 7 · ./instalar-graficos resolve)",
+        (true, false) => " (terminal sem imagens: mostrando a 7)",
+        _ => "",
+    };
     let bevel = if st.stage >= 7 { format!(" · chanfro {:.0}%", st.bevel_size() * 100.0) } else { String::new() };
     let bevel = if st.paused { format!("{bevel} · pausado") } else { bevel };
     let bevel = match st.llm.notes.last().filter(|_| st.llm.busy()) {

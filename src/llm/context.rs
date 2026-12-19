@@ -5,8 +5,11 @@ use serde_json::Value;
 
 use super::files;
 
-/// Letras a partir das quais o histórico é espremido antes de mandar (≈ contexto − saída).
-const ROOM: usize = 16_000;
+/// Letras a partir das quais o histórico é espremido antes de mandar (≈ contexto − saída):
+/// 16 mil com 8192 tokens de contexto, e cresce junto com ele.
+fn room() -> usize {
+    (super::prompt::ctx() * 3 / 2).max(16_000)
+}
 
 /// Histórico leve (o contexto é curto): só as 2 últimas gravações de arquivo
 /// ficam inteiras; as anteriores saem e viram uma lista com o esqueleto no
@@ -30,7 +33,7 @@ pub fn lighten(msgs: &mut Vec<Value>, base: &str, written: &mut Vec<String>) {
     let runs: Vec<usize> = (0..msgs.len()).filter(|&i| called(&msgs[i]).is_some_and(|n| reads.contains(&n.as_str()))).collect();
     for &i in runs.iter().rev().skip(1) {
         if let Some(text) = msgs.get(i + 1).and_then(|m| m["content"].as_str()).map(str::to_string) {
-            msgs[i + 1]["content"] = Value::String(files::shrink(&text, 900));
+            msgs[i + 1]["content"] = Value::String(files::shrink(&text, 900 * super::prompt::ctx() / 8192));
         }
     }
     fit(msgs);
@@ -58,7 +61,7 @@ pub fn squeeze(msgs: &mut [Value]) {
 
 /// Passou do espaço? Espreme antes de mandar, em vez de esperar a LLM recusar (erro 400).
 pub fn fit(msgs: &mut [Value]) {
-    if msgs.iter().map(|m| m.to_string().len()).sum::<usize>() > ROOM {
+    if msgs.iter().map(|m| m.to_string().len()).sum::<usize>() > room() {
         squeeze(msgs);
     }
 }

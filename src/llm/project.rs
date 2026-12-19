@@ -3,9 +3,8 @@
 //! faixas de linhas, numeradas) e `editar_arquivo` (troca um trecho exato
 //! por outro, sem reescrever o arquivo inteiro).
 //!
-//! Ler não pede aprovação (só arquivos de segredo: .env, chaves); editar pede,
-//! mostrando o antes e o depois. Pastas geradas (node_modules, dist, .git...)
-//! ficam de fora. A memória do modelo é pequena: cada leitura vem em pedaços.
+//! Ler não pede aprovação (só segredos: .env, chaves); editar pede, com o antes e o
+//! depois. Pastas geradas (node_modules, dist, .git...) ficam de fora.
 
 use std::path::{Path, PathBuf};
 
@@ -14,8 +13,10 @@ use serde_json::{json, Value};
 use super::files::{pretty, resolve};
 use super::{note, shell, Slot};
 
-/// Linhas por leitura, e letras por linha (linhas minificadas são cortadas).
-const READ_LINES: usize = 150;
+/// Linhas por leitura (150 com 8192 de contexto, 800 com 24576+) e letras por linha.
+fn read_lines() -> usize {
+    [(24_576, 800), (16_384, 400), (0, 150)].iter().find(|c| super::prompt::ctx() >= c.0).map_or(150, |c| c.1)
+}
 const LINE_CHARS: usize = 300;
 const BIG_LINES: usize = 3000; // acima disso, grande demais para mexer nele inteiro
 const MAX_HITS: usize = 50;
@@ -45,7 +46,7 @@ pub fn tools() -> Vec<Value> {
                 "extensoes": { "type": "string", "description": "opcional, ex.: css,scss,tsx" } } } } }),
         json!({ "type": "function", "function": {
             "name": "ler_arquivo",
-            "description": "Lê um arquivo com as linhas numeradas, até 150 linhas por vez (use de/ate para outras partes). Os números NÃO fazem parte do arquivo.",
+            "description": format!("Lê um arquivo com as linhas numeradas, até {} linhas por vez (use de/ate para outras partes). Os números NÃO fazem parte do arquivo.", read_lines()),
             "parameters": { "type": "object", "required": ["caminho"], "properties": {
                 "caminho": path("ex.: ~/Desktop/meu-projeto/src/login.css"),
                 "de": { "type": "integer", "description": "primeira linha (padrão 1)" },
@@ -218,7 +219,8 @@ fn read(p: &Path, from: Option<usize>, to: Option<usize>) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let n = lines.len();
     let a = from.unwrap_or(1).max(1);
-    let b = to.unwrap_or(a + READ_LINES - 1).min(a + READ_LINES - 1).min(n);
+    let most = read_lines();
+    let b = to.unwrap_or(a + most - 1).min(a + most - 1).min(n);
     let mut out = format!("ARQUIVO: {} ({n} linhas)\n", p.display());
     let minified = lines.iter().any(|l| l.len() > 2000);
     if n > BIG_LINES || minified {
@@ -280,9 +282,8 @@ fn edit(p: &Path, old: &str, new: &str, slot: &Slot) -> String {
     rep
 }
 
-/// Onde trocar: o trecho exato (uma vez só) ou, se o modelo errou o recuo,
-/// as mesmas linhas ignorando espaços no começo (aí o novo trecho ganha o
-/// recuo do arquivo).
+/// Onde trocar: o trecho exato (uma vez só) ou, se o modelo errou o recuo, as mesmas
+/// linhas ignorando espaços no começo (aí o novo trecho ganha o recuo do arquivo).
 fn locate(text: &str, old: &str, new: &str) -> Option<(usize, usize, String)> {
     let mut it = text.match_indices(old);
     if let (Some((i, _)), None) = (it.next(), it.next()) {
