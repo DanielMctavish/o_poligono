@@ -221,6 +221,8 @@ pub fn skills() -> Vec<crate::morph::shapes::Skill> {
             "css" => "CSS".to_string(),
             "node" => "Node.js".to_string(),
             "web" => "Pesquisa".to_string(),
+            "html" => "HTML".to_string(),
+            "design" => "Design UX/UI".to_string(),
             a => a.chars().next().map_or(String::new(), |c| c.to_uppercase().chain(a.chars().skip(1)).collect()),
         };
         let lessons = a.branches.iter().map(|b| b.1).sum();

@@ -76,5 +76,33 @@
    "tipos": [1.0, 0.0, 1],
    "vite": [0.1, 0.7, 5]
   }
+ },
+ "html": {
+  "teoria": [35, 40], "pratica": [1, 4],
+  "ramos": {
+   "acessibilidade": [0.5, 0.88, 4],
+   "editar_html": [0.25, 0.25, 2],
+   "formularios": [0.7, 0.9, 5],
+   "head": [0.75, 0.75, 2],
+   "imagens": [0.25, 1.0, 2],
+   "interativos": [0.5, 1.0, 1],
+   "semantica": [0.7, 0.8, 5],
+   "tabelas": [1.0, 1.0, 1]
+  }
+ },
+ "design": {
+  "teoria": [34, 40], "pratica": [14, 28],
+  "ramos": {
+   "componentes_ui": [0.6, 0.8, 5],
+   "cores": [0.5, 0.5, 5],
+   "criar_site": [0.33, 0.5, 3],
+   "editar_site": [0.33, 0.33, 3],
+   "formularios_ux": [0.5, 1.0, 1],
+   "paletas": [0.5, 0.5, 2],
+   "secoes": [0.5, 0.75, 6],
+   "secoes2": [0.25, 1.0, 2],
+   "tipografia_design": [0.17, 1.0, 3],
+   "ui_fundamentos": [0.75, 0.88, 4]
+  }
  }
 }

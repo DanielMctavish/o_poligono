@@ -45,7 +45,7 @@
 .rodape__copy { max-width: 72rem; margin: 3rem auto 0; padding-top: 1.5rem; font-size: 0.875rem;
   border-top: 1px solid rgb(255 255 255 / 0.12); }
 
-/* # Navbar bonita (menu do topo) com logo, links e botão de destaque, fixa no topo e com hambúrguer no celular */
+/* # Navbar bonita (menu do topo) com logo, links e CTA de destaque, fixa no topo e com hambúrguer no celular */
 /* Mobile first, só CSS (checkbox + label). HTML: <header class="nav">
    <a class="nav__logo" href="#">Studio Lótus</a>
    <input type="checkbox" id="menu" class="nav__toggle"><label for="menu" class="nav__burger" aria-label="Abrir menu">☰</label>
