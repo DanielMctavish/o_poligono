@@ -15,9 +15,9 @@ pub fn tools(web: bool, term: bool) -> Value {
     if term {
         all.push(json!({ "type": "function", "function": {
             "name": "terminal",
-            "description": "Executa um comando no terminal do sistema do usuário (macOS, zsh) e devolve a saída, \
+            "description": format!("Executa um comando no terminal do sistema do usuário ({}) e devolve a saída, \
                 os erros e o código de saída. O usuário aprova cada comando antes. `cd` vale para os comandos \
-                seguintes. Não use programas interativos (vim, top, less) nem servidores (para eles: iniciar_servidor); limite de 3 min.",
+                seguintes. Não use programas interativos (vim, top, less) nem servidores (para eles: iniciar_servidor); limite de 3 min.", super::os::system()),
             "parameters": { "type": "object", "required": ["comando"],
                 "properties": { "comando": { "type": "string", "description": "a linha de comando, ex.: ls -la ~/Desktop" } } } } }));
         all.push(json!({ "type": "function", "function": {

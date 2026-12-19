@@ -121,8 +121,9 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         None if st.llm.busy() => format!("{bevel} · pensando…"),
         None => bevel,
     };
+    let gpu = crate::llm::gpu::badge().map_or(String::new(), |g| format!(" │ {g}"));
     let status = format!(
-        " {}/{} {}{}{} │ {:.1} ms · {} │ enter pergunta · q sai",
+        " {}/{} {}{}{} │ {:.1} ms · {}{gpu} │ enter pergunta · q sai",
         st.stage,
         STAGES.len(),
         STAGES[st.stage - 1],

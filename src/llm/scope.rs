@@ -104,7 +104,7 @@ pub fn of(question: &str, history: &[(String, String)]) -> Scope {
 /// O primeiro caminho citado (`~/Desktop/loja`, `/Users/...`), já resolvido.
 fn path_in(question: &str) -> Option<PathBuf> {
     let edge = |c: char| matches!(c, ',' | '.' | ';' | ':' | '(' | ')' | '?' | '!' | '"' | '\'' | '`' | '*');
-    let word = question.split_whitespace().map(|w| w.trim_matches(edge)).find(|w| w.starts_with("~/") || w.starts_with("/Users/"))?;
+    let word = question.split_whitespace().map(|w| w.trim_matches(edge)).find(|w| w.starts_with("~/") || w.starts_with("/Users/") || w.starts_with("/home/"))?;
     let p = super::files::resolve(word);
     // "~/Desktop/loja/src/App.jsx": o projeto é a pasta
     Some(if p.is_file() { p.parent()?.to_path_buf() } else { p })

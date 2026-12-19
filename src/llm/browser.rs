@@ -34,11 +34,6 @@ use scripts::{encode, CLICK_JS, FOCUS_JS, GOOGLE_JS};
 use super::shell;
 
 const PORT: u16 = 9223;
-const BROWSERS: &[&str] = &[
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-];
 
 struct Cdp {
     ws: WebSocket<MaybeTlsStream<TcpStream>>,
@@ -56,7 +51,7 @@ fn visible() -> bool {
 }
 
 fn binary() -> Option<String> {
-    std::env::var("O_POLIGONO_CHROME").ok().or_else(|| BROWSERS.iter().find(|b| Path::new(b).exists()).map(|b| b.to_string()))
+    std::env::var("O_POLIGONO_CHROME").ok().or_else(|| super::os::browsers().iter().find(|b| Path::new(b).exists()).map(|b| b.to_string()))
 }
 
 pub fn enabled() -> bool {

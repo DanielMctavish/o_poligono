@@ -229,7 +229,13 @@ pub(super) fn resolve(path: &str) -> PathBuf {
     let p = if path == "~" {
         home.clone()
     } else if let Some(rest) = path.strip_prefix("~/") {
-        home.join(rest)
+        // Linux em português: "~/Desktop" é a "Área de Trabalho" (xdg-user-dir DESKTOP)
+        match rest.strip_prefix("Desktop") {
+            Some(tail) if (tail.is_empty() || tail.starts_with('/')) && !home.join("Desktop").exists() => {
+                super::os::desktop().join(tail.trim_start_matches('/'))
+            }
+            _ => home.join(rest),
+        }
     } else {
         PathBuf::from(path)
     };
@@ -300,7 +306,8 @@ pub fn trash(path: &str, slot: &Slot) -> String {
     // só dentro da pasta do usuário, e nunca uma das pastas pessoais inteiras
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
     let personal = ["", "Desktop", "Documents", "Downloads", "Library", "Pictures", "Music", "Movies", "Applications", "Public", ".Trash"];
-    if !full.starts_with(&home) || personal.iter().any(|p| full == home.join(p)) {
+    let mine = [super::os::desktop(), super::os::trash_dir()];
+    if !full.starts_with(&home) || personal.iter().any(|p| full == home.join(p)) || mine.contains(&full) {
         return format!("NÃO APAGADO: {shown} é uma pasta do sistema ou uma pasta pessoal inteira. Explique ao usuário que \
                         isso você não apaga; arquivos e pastas DENTRO dela, sim.");
     }
@@ -313,23 +320,12 @@ pub fn trash(path: &str, slot: &Slot) -> String {
         note(slot, format!("recusado: {shown}"));
         return format!("O usuário RECUSOU apagar {shown}. Não tente de novo.");
     }
-    let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let bin = home.join(".Trash");
-    let dest = (0..100).map(|i| bin.join(if i == 0 { name.clone() } else { format!("{name} {i}") })).find(|p| !p.exists());
-    let moved = dest.as_ref().is_some_and(|d| std::fs::rename(&full, d).is_ok()) || finder_delete(&full);
-    if !moved || full.exists() {
-        return format!("Não consegui mover {shown} para a Lixeira. Diga ao usuário para apagar pelo Finder.");
+    if !super::os::trash(&full) || full.exists() {
+        return format!("Não consegui mover {shown} para a Lixeira. Diga ao usuário para apagar pelo gerenciador de arquivos.");
     }
     shell::leave(&full);
     note(slot, format!("apagou: {shown}"));
     format!("APAGADO: {shown} foi para a Lixeira (o usuário pode recuperar de lá).")
-}
-
-/// Outro disco (o rename não atravessa volumes): pede ao Finder.
-fn finder_delete(p: &Path) -> bool {
-    let quoted = p.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
-    let script = format!("tell application \"Finder\" to delete (POSIX file \"{quoted}\" as alias)");
-    std::process::Command::new("osascript").args(["-e", &script]).output().is_ok_and(|o| o.status.success())
 }
 
 fn count(d: &Path) -> usize {

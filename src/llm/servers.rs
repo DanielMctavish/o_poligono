@@ -105,7 +105,7 @@ pub fn call(name: &str, v: &Value, slot: &Slot) -> Option<String> {
             if shell::IN_CLI.load(std::sync::atomic::Ordering::Relaxed) {
                 return Some(format!("Sem tela (--pergunta): não abri. Diga ao usuário para abrir {url}."));
             }
-            match Command::new("open").arg(&url).status() {
+            match Command::new(super::os::opener()).arg(&url).status() {
                 Ok(s) if s.success() => format!("Aberto no navegador do usuário: {url}. Diga a ele que já pode ver."),
                 _ => format!("Não consegui abrir {url}; diga ao usuário para abrir o endereço."),
             }

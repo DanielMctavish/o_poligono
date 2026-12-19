@@ -13,8 +13,12 @@ mod catalog;
 mod context;
 mod hint;
 pub mod console;
+pub mod gpu;
+mod work;
 mod jsx;
+mod fans;
 mod nudge;
+mod os;
 mod style;
 mod scope;
 mod cli;
@@ -50,6 +54,8 @@ struct Stream {
     answer: Option<bool>, // a aprovação (Enter) ou recusa (Esc)
     trust: bool,          // "a": aprova tudo até o fim desta resposta
     console: Option<console::Console>, // o comando rodando agora (ou o último), para o painel
+    work: bool,          // tarefa: o painel de trabalho mostra cada passo
+    at: (usize, usize),  // o passo atual e o limite
 }
 type Slot = Arc<Mutex<Stream>>;
 
@@ -143,6 +149,17 @@ impl Llm {
                 s.answer = Some(yes);
             }
         }
+    }
+
+    /// Uma resposta pronta, sem a LLM (a placa de vídeo, o modo resfriamento).
+    pub fn say(&mut self, question: String, answer: String) {
+        let slot: Slot = Arc::new(Mutex::new(Stream { raw: answer, done: true, ..Default::default() }));
+        self.slot = Some(slot);
+        self.asking = question;
+        self.text.clear();
+        self.notes.clear();
+        self.seen = 0;
+        self.asked = None;
     }
 
     pub fn ask(&mut self, question: String) {

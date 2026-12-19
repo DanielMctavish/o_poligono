@@ -67,7 +67,7 @@ ache o lugar com procurar (texto da tela, nome do componente, rota, classe CSS),
 trecho com ler_arquivo e mude com editar_arquivo (trecho exato, pequeno); nunca reescreva um \
 arquivo existente com escrever_arquivo. Se o sistema avisar que um arquivo é grande demais, \
 diga isso ao usuário em vez de tentar mexer nele todo. Arquivos JSON e código sempre formatados, com recuo. A pasta do usuário é {home}; \
-o desktop é {home}/Desktop. No fim, responda com o resultado em poucas linhas; se ele \
+o desktop é {desktop}. No fim, responda com o resultado em poucas linhas; se ele \
 pediu a saída, mostre-a num bloco ```.";
 
 const BROWSER: &str = "Você controla um navegador (Chrome) que roda escondido, por trás do palco: \
@@ -112,7 +112,8 @@ fn system(task: bool) -> String {
     let mut s = format!("{SYSTEM} {creator}");
     if task && super::shell::mode() != super::shell::Mode::Off {
         s.push_str("\n\n");
-        s.push_str(&TERMINAL.replace("{home}", &std::env::var("HOME").unwrap_or_else(|_| "~".into())));
+        s.push_str(&TERMINAL.replace("{home}", &std::env::var("HOME").unwrap_or_else(|_| "~".into()))
+            .replace("{desktop}", &super::os::desktop().display().to_string()).replace("(macOS, zsh)", &format!("({})", super::os::system())));
     }
     if task && super::browser::enabled() {
         s.push_str("\n\n");

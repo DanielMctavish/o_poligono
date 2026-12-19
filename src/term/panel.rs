@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use crate::canvas::Dims;
-use crate::llm::console::{seconds, Console};
+use crate::llm::console::{seconds, Console, DIM as FAINT, NEW, OLD};
 use crate::state::State;
 
 const BG: [u8; 3] = [16, 19, 26];
@@ -36,7 +36,8 @@ pub fn draw(st: &State, d: &Dims, out: &mut String) {
 }
 
 fn render(c: &Console, d: &Dims, out: &mut String) {
-    let h = (d.hi / 4).clamp(6, 10).min(d.hi);
+    // o painel de trabalho (código sendo escrito) é mais alto que o do terminal
+    let h = if c.tall { (d.hi / 3).clamp(8, 16) } else { (d.hi / 4).clamp(6, 10) }.min(d.hi);
     let w = d.wi.saturating_sub(4);
     if w < 30 {
         return;
@@ -61,9 +62,15 @@ fn render(c: &Console, d: &Dims, out: &mut String) {
         paint(out, EDGE, "│ ");
         // as linhas ficam embaixo, perto da barra (a mais nova por último)
         let text = (i + lines.len()).checked_sub(body).and_then(|j| lines.get(j)).copied().unwrap_or("");
+        let mark = text.chars().next().filter(|m| [OLD, NEW, FAINT].contains(m));
+        let text = mark.map_or(text, |m| &text[m.len_utf8()..]);
         let text: String = text.replace('\t', "  ").chars().take(w - 4).collect();
         let low = text.to_lowercase();
-        let color = if low.contains("err") || low.contains("fatal") || low.contains("failed") {
+        let color = if let Some(m) = mark {
+            if m == OLD { RED } else if m == NEW { GREEN } else { DIM }
+        } else if c.tall {
+            TEXT // código sendo escrito: "error" no meio do código não é erro
+        } else if low.contains("err") || low.contains("fatal") || low.contains("failed") {
             RED
         } else if low.contains("warn") || low.contains("deprecated") {
             YELLOW

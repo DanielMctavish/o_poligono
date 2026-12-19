@@ -79,6 +79,8 @@ impl State {
         }
         if crate::llm::wants_skills(&q) && !self.llm.busy() {
             self.show_skills(d, hd);
+        } else if let Some(a) = crate::llm::gpu::command(&q).filter(|_| !self.llm.busy()) {
+            self.llm.say(q, a); // a placa e o modo resfriamento: na hora, sem a LLM
         } else if !q.trim().is_empty() {
             self.llm.ask(q);
         }

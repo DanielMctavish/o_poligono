@@ -6,7 +6,7 @@
 //! `ask` (padrão na tela), `auto` (sem perguntar), `off` (sem a ferramenta).
 //! No `--pergunta` ela só existe se a variável for definida.
 //!
-//! Cada comando roda em `$SHELL -c` (zsh no macOS), sem stdin, sem cor e sem
+//! Cada comando roda em `$SHELL -c` (zsh no macOS, bash no Linux, em geral), sem stdin, sem cor e sem
 //! paginador, com tempo limite; `cd` vale para os comandos seguintes.
 
 use std::io::Read;
@@ -176,10 +176,7 @@ fn exec(cmd: &str, slot: &Slot) -> String {
         s.console = Some(super::console::Console::new(title));
     }
     let mut command = if pty {
-        let mut c = Command::new("script");
-        c.args(["-q", "/dev/null", &shell, "-c", &format!("stty cols 100 rows 30 2>/dev/null\n{script}")]);
-        c.env("TERM", "xterm-256color");
-        c
+        super::os::pty(&shell, &script)
     } else {
         let mut c = Command::new(&shell);
         c.arg("-c").arg(&script).env("TERM", "dumb");

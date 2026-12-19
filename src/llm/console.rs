@@ -5,6 +5,11 @@
 
 use std::time::Instant;
 
+/// Marcas no começo da linha que o painel pinta: removido, adicionado, apagado (dim).
+pub const OLD: char = '\u{1}';
+pub const NEW: char = '\u{2}';
+pub const DIM: char = '\u{3}';
+
 /// Linhas guardadas para o painel (o resto já saiu de cena).
 const KEEP: usize = 300;
 
@@ -17,6 +22,7 @@ pub struct Console {
     pub step: String,          // a etapa atual, se houver ("[2/4] Fetching packages...")
     pub started: Instant,
     pub done: Option<(String, Instant)>, // "concluído em 12 s" / "falhou (código 1)", e quando
+    pub tall: bool,            // painel de trabalho (passo da tarefa): mais alto, com cores por linha
     state: [(u8, bool); 2],
     keep: usize,               // quantas linhas guardar    // por saída: estado do filtro de ESC (0 texto, 1 ESC, 2 CSI, 3 OSC) e `\r` pendente
 }
@@ -31,6 +37,7 @@ impl Console {
             step: String::new(),
             started: Instant::now(),
             done: None,
+            tall: false,
             state: [(0, false); 2],
             keep: KEEP,
         }

@@ -38,9 +38,14 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     let started = std::time::SystemTime::now(); // arquivos mudados depois disto são desta tarefa (npm create incluso)
     let (mut last_bad, mut warned, mut promised, mut acted) = (false, false, false, false); // falhou / avisou / prometeu sem fazer
     let (mut limit, mut squeezed, mut seen) = (steps, false, Vec::new()); // limit cresce uma vez: passos acabaram sem nada feito
+    slot.lock().map_err(|_| "A LLM falhou")?.work = term; // tarefa: o painel de trabalho mostra cada passo
     for step in 0..=steps + 3 {
         if step > limit {
             break;
+        }
+        if term {
+            super::work::cool(slot); // placa quente: espera esfriar antes do passo
+            super::work::begin(slot, step, limit);
         }
         let offer = step < limit && (term || searches < MAX_TOOLS) && refused < 2;
         let tools = offer.then(|| super::catalog::tools(web && searches < MAX_TOOLS, term));
@@ -136,6 +141,7 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
             let why: String = result.chars().take(90).collect();
             super::note(slot, format!("falhou: {why}"));
         }
+        super::work::result(slot, &name, &result);
         let call = json!({ "id": id, "type": "function", "function": { "name": name, "arguments": args } });
         msgs.push(json!({ "role": "assistant", "content": "", "tool_calls": [call] }));
         msgs.push(json!({ "role": "tool", "tool_call_id": id, "content": result }));
@@ -166,7 +172,8 @@ fn browse(name: &str, v: &Value, slot: &Slot) -> String {
 /// (aí o texto dessa volta, como "vou pesquisar", sai da tela).
 fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call>, String> {
     let offered = tools.is_some();
-    let chars: usize = msgs.iter().map(|m| m.to_string().len()).sum();
+    // as ferramentas também entram no prompt (~6000 letras no modo tarefa)
+    let chars: usize = msgs.iter().map(|m| m.to_string().len()).sum::<usize>() + tools.as_ref().map_or(0, |t| t.to_string().len());
     // código e JSON gastam mais tokens por letra: a conta da saída é conservadora (2,5 letras/token)
     let max = prompt::CTX.saturating_sub(chars * 2 / 5 + 160).clamp(256, MAX_TOKENS);
     if std::env::var_os("O_POLIGONO_DEBUG").is_some() {
@@ -184,9 +191,14 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call
     }
     let start = slot.lock().map_err(|_| "A LLM falhou")?.raw.len();
     let mut events = Events::default();
-    stream(&body.to_string(), &mut events, |piece| {
+    stream(&body.to_string(), &mut events, |piece, ev| {
         let Ok(mut st) = slot.lock() else { return false };
         st.raw.push_str(piece);
+        if st.work && !ev.name.is_empty() {
+            super::work::live(&mut st, &ev.name, &ev.args); // o arquivo aparece enquanto é escrito
+        } else if st.work && !piece.trim().is_empty() {
+            super::work::answering(&mut st);
+        }
         !st.cancel // fechar a conexão faz o servidor parar de gerar
     })?;
     if events.name.is_empty() {
@@ -204,7 +216,7 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call
 }
 
 /// POST no servidor e entrega cada pedaço de texto a `f` (que devolve se continua).
-fn stream(body: &str, events: &mut Events, mut f: impl FnMut(&str) -> bool) -> Result<(), String> {
+fn stream(body: &str, events: &mut Events, mut f: impl FnMut(&str, &Events) -> bool) -> Result<(), String> {
     let addr = std::env::var("O_POLIGONO_LLM").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let mut s = TcpStream::connect(&addr).map_err(|_| "LLM desligada".to_string())?;
     s.set_read_timeout(Some(Duration::from_secs(180))).ok();
@@ -257,7 +269,7 @@ fn stream(body: &str, events: &mut Events, mut f: impl FnMut(&str) -> bool) -> R
             }
         };
         let piece = events.feed(&buf[..n]);
-        if !f(&piece) || events.finished {
+        if !f(&piece, events) || events.finished {
             break;
         }
     }

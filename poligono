@@ -1,32 +1,89 @@
 #!/usr/bin/env bash
-# O Polígono — atalho para rodar o cubo.
+# O Polígono — atalho para rodar o cubo (macOS e Linux).
 #
 #   ./poligono        abre na etapa 1, parado (espaço dá a partida)
 #   ./poligono 8      abre direto na etapa 8 (alta definição)
 #
-# Compila sozinho na primeira vez e sempre que o código mudar. Se a LLM local
-# estiver instalada (llm/), sobe o servidor do modelo e o desliga ao sair.
+# Na primeira vez: se o Rust não estiver instalado, oferece instalar (rustup,
+# o instalador oficial) e, no Linux, o compilador C que ele usa. Compila
+# sozinho sempre que o código mudar. Se a LLM local estiver instalada (llm/ ou
+# um llama-server no PATH), sobe o servidor do modelo e o desliga ao sair.
 #   O_POLIGONO_NGL=0 ./poligono 8     # roda o modelo na CPU/RAM em vez da placa
 set -euo pipefail
 cd "$(dirname "$0")"
+
+pergunta() { # pergunta [S/n]; sem terminal (script), responde não
+  local r
+  [[ -t 0 ]] || return 1
+  read -r -p "$1 [S/n] " r
+  [[ ! ${r:-s} =~ ^[nN] ]]
+}
+
+# --- Rust ---------------------------------------------------------------
+[[ -f $HOME/.cargo/env ]] && ! command -v cargo >/dev/null 2>&1 && source "$HOME/.cargo/env"
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "O Polígono é escrito em Rust, e o Rust não está instalado."
+  if ! pergunta "Instalar agora com o instalador oficial (https://rustup.rs)?"; then
+    echo "Sem o Rust não dá para compilar. Instale em https://rustup.rs e rode ./poligono de novo."
+    exit 1
+  fi
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "Falta o curl para baixar o instalador. Instale o curl (ex.: sudo apt install curl) e rode de novo."
+    exit 1
+  fi
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+  source "$HOME/.cargo/env"
+fi
+
+# --- compilador C (o Rust usa o do sistema para gerar o programa) ----------
+if ! command -v cc >/dev/null 2>&1; then
+  if [[ $(uname) == Darwin ]]; then
+    echo "Falta o compilador da Apple. Rode:  xcode-select --install   e depois ./poligono de novo."
+    exit 1
+  fi
+  if command -v apt-get >/dev/null; then cmd="sudo apt-get install -y build-essential"
+  elif command -v dnf >/dev/null; then cmd="sudo dnf install -y gcc"
+  elif command -v pacman >/dev/null; then cmd="sudo pacman -S --needed --noconfirm base-devel"
+  elif command -v zypper >/dev/null; then cmd="sudo zypper install -y gcc"
+  else cmd=""; fi
+  if [[ -z $cmd ]]; then
+    echo "Falta um compilador C (gcc ou clang). Instale pelo gerenciador de pacotes e rode de novo."
+    exit 1
+  fi
+  echo "Falta o compilador C que o Rust usa."
+  if ! pergunta "Instalar com:  $cmd ?"; then
+    echo "Instale com:  $cmd   e rode ./poligono de novo."
+    exit 1
+  fi
+  $cmd
+fi
+
 cargo build --release --quiet
 
+# --- a LLM local -----------------------------------------------------------
 MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
-SERVER=llm/llama.cpp/build/bin/llama-server           # Metal
-VK_SERVER=llm/llama.cpp/build-vulkan/bin/llama-server # Vulkan (MoltenVK)
-VK_SDK=$PWD/llm/vulkan-sdk
-# usa o Vulkan se ele foi compilado; O_POLIGONO_BACKEND=metal força o Metal.
-# Driver: o MoltenVK que vem no SDK (o KosmicKrisp do SDK é só para Apple Silicon).
-if [[ -x $VK_SERVER && ${O_POLIGONO_BACKEND:-vulkan} == vulkan ]]; then
-  SERVER=$VK_SERVER
-  export VK_ICD_FILENAMES=$VK_SDK/Applications/vkcube.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json
-  export DYLD_LIBRARY_PATH=$VK_SDK/macOS/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
-  export DYLD_FRAMEWORK_PATH=$VK_SDK/macOS/lib${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}
+SERVER=llm/llama.cpp/build/bin/llama-server           # macOS: Metal; Linux: o build de lá
+if [[ $(uname) == Darwin ]]; then
+  VK_SERVER=llm/llama.cpp/build-vulkan/bin/llama-server # Vulkan (MoltenVK)
+  VK_SDK=$PWD/llm/vulkan-sdk
+  # usa o Vulkan se ele foi compilado; O_POLIGONO_BACKEND=metal força o Metal.
+  # Driver: o MoltenVK que vem no SDK (o KosmicKrisp do SDK é só para Apple Silicon).
+  if [[ -x $VK_SERVER && ${O_POLIGONO_BACKEND:-vulkan} == vulkan ]]; then
+    SERVER=$VK_SERVER
+    export VK_ICD_FILENAMES=$VK_SDK/Applications/vkcube.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json
+    export DYLD_LIBRARY_PATH=$VK_SDK/macOS/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
+    export DYLD_FRAMEWORK_PATH=$VK_SDK/macOS/lib${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}
+  fi
+elif [[ ! -x $SERVER ]] && command -v llama-server >/dev/null 2>&1; then
+  SERVER=$(command -v llama-server) # Linux: o llama.cpp instalado no sistema (Vulkan ou ROCm, nativos)
 fi
 if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/null; then
   "$SERVER" -m "$MODEL" --port 8080 -c 8192 -np 1 -ngl "${O_POLIGONO_NGL:-99}" --jinja \
     >llm/server.log 2>&1 &
   trap 'kill $! 2>/dev/null' EXIT
+elif [[ ! -f $MODEL ]]; then
+  echo "(LLM local não instalada: o cubo funciona, mas as perguntas precisam do modelo em $MODEL e do llama-server.)" >&2
+  sleep 1
 fi
 
 ./target/release/o-poligono "$@"
