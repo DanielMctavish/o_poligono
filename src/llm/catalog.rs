@@ -13,6 +13,10 @@ pub fn tools(web: bool, term: bool) -> Value {
         all.extend(web_tools().as_array().cloned().unwrap_or_default());
     }
     all.extend(super::http::tools()); // vazio sem API cadastrada em chaves.env
+    all.extend(super::live::tools()); // só lê: as portas em escuta
+    if !term {
+        all.push(super::servers::stop_tool()); // "para o servidor da 3000" não chega a ser uma tarefa
+    }
     if term {
         let desk = super::os::desktop();
         let desk_s = desk.display();

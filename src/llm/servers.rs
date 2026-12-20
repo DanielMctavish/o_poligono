@@ -49,12 +49,21 @@ pub fn tools() -> Vec<Value> {
                 ou o endereço de um app que iniciar_servidor confirmou estar RODANDO (ex.: http://localhost:5173)."),
             "parameters": { "type": "object", "required": ["url"],
                 "properties": { "url": { "type": "string", "description": "caminho do .html, ou http://..." } } } } }),
-        json!({ "type": "function", "function": {
-            "name": "parar_servidor",
-            "description": "Para os servidores que você iniciou (todos, ou só o do comando dado).",
-            "parameters": { "type": "object",
-                "properties": { "comando": { "type": "string", "description": "opcional: qual parar" } } } } }),
+        stop_tool(),
     ]
+}
+
+/// `parar_servidor`: oferecido sempre (com `servers_live`), não só nas tarefas.
+pub fn stop_tool() -> Value {
+    json!({ "type": "function", "function": {
+            "name": "parar_servidor",
+            "description": "Para um servidor. Com `porta`: encerra o programa que escuta nessa porta, qualquer que \
+                seja (veja as portas com servers_live; o usuário aprova antes). Sem porta: para os servidores que você \
+                iniciou (todos, ou só o do comando dado).",
+            "parameters": { "type": "object",
+                "properties": {
+                    "porta": { "type": "integer", "description": "a porta do servidor a parar, ex.: 3000" },
+                    "comando": { "type": "string", "description": "opcional, sem porta: qual dos seus parar" } } } } })
 }
 
 /// Atende as três ferramentas; `None` se `name` não é delas.
@@ -113,6 +122,10 @@ pub fn call(name: &str, v: &Value, slot: &Slot) -> Option<String> {
             }
         }
         "parar_servidor" => {
+            let port = v["porta"].as_u64().or_else(|| arg("porta").parse().ok()).and_then(|p| u16::try_from(p).ok());
+            if let Some(p) = port.filter(|&p| p > 0) {
+                return Some(super::live::stop_port(p, slot));
+            }
             note(slot, "parando servidor".into());
             stop(&arg("comando"))
         }
@@ -197,6 +210,20 @@ fn start(cmd: &str, dir: PathBuf, slot: &Slot) -> String {
         rep.push_str("Ele continua rodando enquanto o Polígono estiver aberto; parar_servidor encerra.\n");
     }
     rep
+}
+
+/// Os pids dos servidores que o Polígono iniciou (o shell de cada um).
+pub fn pids() -> Vec<u32> {
+    RUNNING.lock().map(|r| r.iter().map(|s| s.child.id()).collect()).unwrap_or_default()
+}
+
+/// Encerra o servidor iniciado cujo pid está em `pids` (o grupo inteiro); `false` se não é nenhum deles.
+pub fn stop_pids(pids: &[u32]) -> bool {
+    let Some(cmd) = RUNNING.lock().ok().and_then(|r| r.iter().find(|s| pids.contains(&s.child.id())).map(|s| s.cmd.clone())) else {
+        return false;
+    };
+    stop(&cmd);
+    true
 }
 
 /// Encerra os servidores iniciados (o grupo inteiro de cada um).

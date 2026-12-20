@@ -94,10 +94,21 @@ impl State {
         match self.llm.poll() {
             Poll::Idle => {}
             Poll::Grew => {
-                let t = &self.llm.text;
-                self.long_reply |= !self.cancelled && !is_short(t) && !chart::looks_like(t);
+                let shrank = self.llm.text.len() < self.streamed;
+                self.streamed = self.llm.text.len();
+                if shrank {
+                    // o texto era o prefácio de uma ferramenta e saiu da tela: a areia que tinha
+                    // começado volta a ser cubo (senão fica parada, e a forma do trabalho não aparece)
+                    self.long_reply = false;
+                    self.close_sand(d, hd);
+                } else if !self.llm.task() {
+                    // numa tarefa, só no fim se sabe o que é resposta (antes, é prefácio de ferramenta)
+                    let t = &self.llm.text;
+                    self.long_reply |= !self.cancelled && !is_short(t) && !chart::looks_like(t);
+                }
             }
             Poll::Done(result) => {
+                self.streamed = 0;
                 self.last_input = Instant::now(); // o tempo de ociosidade conta do fim
                 let data = result.as_deref().ok().and_then(chart::parse);
                 let long = self.long_reply || result.as_ref().is_ok_and(|t| !is_short(t));

@@ -31,7 +31,7 @@ pub fn handed(text: &str) -> bool {
 /// A ação mudou ou abriu algo de fato? (ler e listar não contam.)
 pub fn acted(name: &str, result: &str) -> bool {
     match name {
-        "escrever_arquivo" | "editar_arquivo" | "apagar" | "abrir_no_navegador" | "iniciar_servidor" => !result.starts_with('N') && !result.starts_with("O usuário"),
+        "escrever_arquivo" | "editar_arquivo" | "apagar" | "abrir_no_navegador" | "iniciar_servidor" | "parar_servidor" => !result.starts_with('N') && !result.starts_with("O usuário"),
         "terminal" => result.contains("CÓDIGO DE SAÍDA: 0") && !result.lines().next().is_some_and(|l| {
             let cmd = l.trim_start_matches("COMANDO: ");
             ["ls", "cat", "pwd", "find", "grep", "rg", "head", "tail", "echo", "which", "tree", "wc", "file", "stat"]
@@ -110,6 +110,33 @@ pub fn hint_web(msgs: &mut [Value]) {
     last["content"] = Value::String(format!("{text}{HINT}"));
 }
 
+/// A pergunta manda parar um servidor? ("para o servidor da 3000", "derruba a porta 5173").
+/// O "para" também é preposição: só conta com o verbo logo antes de servidor/porta.
+pub fn wants_stop(question: &str) -> bool {
+    let t = super::text::normalize(question);
+    const VERB: &[&str] = &["para", "pare", "parar", "derruba", "derrube", "derrubar", "mata", "mate", "matar",
+        "encerra", "encerre", "encerrar", "desliga", "desligue", "desligar", "fecha", "feche", "fechar", "finaliza",
+        "finalize", "kill", "stop", "libera", "libere", "liberar"];
+    const WHAT: &[&str] = &["servidor", "servidores", "server", "servers", "porta", "portas", "tudo", "todos"];
+    const SKIP: &[&str] = &["o", "a", "os", "as", "esse", "essa", "esses", "este", "esta", "aquele", "meu", "meus", "da", "do", "de"];
+    const LEAD: &[&str] = &["pode", "por", "favor", "agora", "e", "entao", "ja", "voce", "vc", "consegue", "tem", "como"];
+    let w: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).collect();
+    (0..w.len()).any(|i| {
+        let lead = w[..i].iter().all(|x| LEAD.contains(x)); // o verbo abre a frase ("pode parar...")
+        let mut rest = w[i + 1..].iter().skip_while(|x| SKIP.contains(x));
+        lead && VERB.contains(&w[i]) && rest.next().is_some_and(|x| WHAT.contains(x) || x.parse::<u16>().is_ok_and(|p| p > 0))
+    })
+}
+
+/// Lembrete junto da pergunta: é para PARAR, não para olhar.
+pub fn hint_stop(msgs: &mut [Value]) {
+    let Some(last) = msgs.last_mut() else { return };
+    let Some(text) = last["content"].as_str() else { return };
+    const HINT: &str = "\n(Isto pede para PARAR um servidor: chame parar_servidor com a porta dele. Se não sabe a porta, \
+        veja com servers_live e então chame parar_servidor; o usuário aprova antes.)";
+    last["content"] = Value::String(format!("{text}{HINT}"));
+}
+
 /// A resposta nega ter internet, ou empurra o usuário a procurar sozinho?
 pub fn denied_web(text: &str) -> bool {
     let t = super::text::normalize(text);
@@ -124,6 +151,9 @@ pub fn denied_web(text: &str) -> bool {
 pub const CLAIMED: &str = "ATENÇÃO: você disse que criou, alterou ou apagou algo, mas NENHUMA requisição foi \
     feita: nada mudou no sistema. Se o usuário deu todos os dados, chame requests_http agora. Se falta algum, diga \
     a ele que ainda NÃO criou nada e pergunte só o que falta.";
+
+pub const STOP: &str = "ATENÇÃO: o usuário mandou PARAR um servidor e você ainda NÃO parou nada: ele continua \
+    rodando. Chame parar_servidor agora com a porta dele (o usuário aprova antes). Não responda sem chamar.";
 
 /// A resposta diz que mudou dados ("criei", "criado com sucesso", "atualizei")?
 pub fn claims(text: &str) -> bool {
@@ -182,7 +212,19 @@ pub fn retry(msgs: &mut Vec<Value>, slot: &Slot, warning: &str) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::promised;
+    use super::{promised, wants_stop};
+
+    #[test]
+    fn manda_parar_servidor() {
+        for q in ["para o servidor da porta 3000", "pare o servidor do vite", "derruba a 5173", "mata o servidor node",
+                  "desliga os servidores", "encerra a porta 8000"] {
+            assert!(wants_stop(q), "{q}");
+        }
+        for q in ["quantos servidores estão rodando?", "para que serve um servidor?", "cria um servidor para o meu site",
+                  "a porta 3000 está ocupada?", "manda um email para o servidor"] {
+            assert!(!wants_stop(q), "{q}");
+        }
+    }
 
     #[test]
     fn precisa_da_web() {

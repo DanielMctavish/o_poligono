@@ -17,12 +17,14 @@ pub struct Pen {
     pub ds: f64, // espaçamento entre pontos, em unidades do mundo
     scheme: Scheme,
     flash: f64,
+    /// Esfarelando há quanto tempo (s): cada ponto cai como areia depois de um atraso só dele.
+    pub crumble: Option<f64>,
 }
 
 impl Pen {
     pub fn new(rot: Mat, scale: f64, (gw, gh, step): (usize, usize, usize), scheme: Scheme, flash: f64) -> Self {
         let ds = step as f64 / scale.max(1.0) * 0.6;
-        Pen { pts: Vec::new(), rot, pr: Proj::new(scale, gw, gh), gw: gw as f64, gh: gh as f64, ds, scheme, flash }
+        Pen { pts: Vec::new(), rot, pr: Proj::new(scale, gw, gh), gw: gw as f64, gh: gh as f64, ds, scheme, flash, crumble: None }
     }
 
     /// Um ponto. `glow` 0 = cor da paleta; 1 = branco; negativo escurece.
@@ -32,14 +34,25 @@ impl Pen {
             return;
         }
         let s = self.pr.project(&q);
-        if s.sx < 0.0 || s.sy < 0.0 || s.sx >= self.gw || s.sy >= self.gh {
+        let (mut sx, mut sy, mut glow) = (s.sx, s.sy, glow);
+        if let Some(age) = self.crumble {
+            // o atraso e o desvio de cada grão vêm da posição dele: o mesmo grão cai igual em todo quadro
+            let h = (p[0] * 7919.0).to_bits() ^ (p[1] * 104_729.0).to_bits().rotate_left(21) ^ (p[2] * 1_299_709.0).to_bits().rotate_left(42);
+            let mut rng = super::Rng(h | 1);
+            let (delay, drift) = (rng.range(0.0, 0.8), rng.range(-1.0, 1.0));
+            let f = (age - delay).max(0.0);
+            sy += f * f * self.gh * 0.55; // gravidade, em alturas da tela por s²
+            sx += drift * f * self.gw * 0.04;
+            glow = if f > 0.0 { glow.min(0.3) - f * 0.5 } else { glow + 0.4 * (age * 9.0).sin().abs() }; // treme antes de cair
+        }
+        if sx < 0.0 || sy < 0.0 || sx >= self.gw || sy >= self.gh {
             return;
         }
         let depth = ((q[2] + 1.4) / 2.8).clamp(0.0, 1.0);
         let base = shade_smooth(0.3 + 0.6 * depth, self.scheme);
         let g = (glow + self.flash * 0.7).min(1.0);
         let rgb = if g >= 0.0 { base.map(|c| c + (255.0 - c) * g) } else { base.map(|c| c * (1.0 + g)) };
-        self.pts.push(([s.sx / self.gw, s.sy / self.gh], rgb));
+        self.pts.push(([sx / self.gw, sy / self.gh], rgb));
     }
 
     /// Um ponto com cor própria (`rgb`), escurecido no fundo como os outros.

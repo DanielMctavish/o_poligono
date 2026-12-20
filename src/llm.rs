@@ -19,6 +19,7 @@ mod work;
 mod jsx;
 mod fans;
 mod http;
+mod live;
 mod nudge;
 mod os;
 mod style;
@@ -101,6 +102,12 @@ impl Llm {
     pub fn deep(&self) -> bool {
         let has = |p: &str| self.notes.iter().any(|n| n.starts_with(p));
         has("modo: tarefa") || has("consultou:") || self.asked.is_some_and(|t| t.elapsed().as_secs_f64() > 4.0)
+    }
+
+    /// A pergunta virou uma tarefa (arquivos, terminal)? Aí o texto que chega antes do fim
+    /// é quase sempre o prefácio de uma ferramenta ("vou criar..."), não a resposta.
+    pub fn task(&self) -> bool {
+        self.notes.iter().any(|n| n == "modo: tarefa")
     }
 
     /// O painel do terminal: o comando em andamento ou o último desta resposta.
@@ -270,7 +277,7 @@ fn strip_raw_tool_json(text: &str) -> &str {
             let looks_like_call = head.contains("\"arguments\"")
                 || ["\"escrever_arquivo\"", "\"editar_arquivo\"", "\"ler_arquivo\"", "\"terminal\"",
                     "\"procurar\"", "\"estrutura\"", "\"apagar\"", "\"iniciar_servidor\"",
-                    "\"parar_servidor\"", "\"abrir_no_navegador\"", "\"buscar\"", "\"abrir\"", "\"requests_http\""]
+                    "\"parar_servidor\"", "\"abrir_no_navegador\"", "\"buscar\"", "\"abrir\"", "\"requests_http\"", "\"servers_live\""]
                     .iter()
                     .any(|t| head.contains(t));
             if looks_like_call {

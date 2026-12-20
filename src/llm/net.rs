@@ -47,8 +47,12 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     if web && super::nudge::needs_web(question) {
         super::nudge::hint_web(&mut msgs);
     }
+    if super::nudge::wants_stop(question) {
+        super::nudge::hint_stop(&mut msgs);
+    }
     let mut web_nudged = false; // já pediu de novo para buscar, depois de uma resposta sem busca
     let mut claim_nudged = false; // já cobrou um "criei" sem requisição
+    let (stop_asked, mut stop_called, mut stop_nudged) = (super::nudge::wants_stop(question), false, false);
     let built = msgs.len().saturating_sub(1); // a mensagem da pergunta (com instruções e material)
     slot.lock().map_err(|_| "A LLM falhou")?.work = term; // tarefa: o painel de trabalho mostra cada passo
     for step in 0..=steps + 3 {
@@ -94,6 +98,12 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
                 force_tool = true;
                 limit = limit.max(step + 2);
                 super::nudge::retry(&mut msgs, slot, super::nudge::WEB)?;
+                continue;
+            } else if stop_asked && !stop_called && !stop_nudged && !empty && refused < 2 {
+                stop_nudged = true; // pediu para parar um servidor e ele só olhou (ou disse "vou parar")
+                force_tool = true;
+                limit = limit.max(step + 2);
+                super::nudge::retry(&mut msgs, slot, super::nudge::STOP)?;
                 continue;
             } else if !acted && !claim_nudged && !empty && super::http::mentioned(question) && slot.lock().is_ok_and(|s| super::nudge::claims(&super::clean(&s.raw))) {
                 claim_nudged = true; // disse que criou/alterou na API sem ter feito a requisição
@@ -144,6 +154,8 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
             }
         } else if name == "requests_http" {
             super::http::call(&v, slot, &known(&msgs, built, question))
+        } else if name == "servers_live" {
+            super::live::call(&v, slot)
         } else if let Some(r) = super::project::call(&name, &v, slot).or_else(|| super::servers::call(&name, &v, slot)) {
             r
         } else if name == "apagar" {
@@ -170,6 +182,7 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
         };
         last_bad = name == CUT || super::nudge::bad(&name, &result);
         acted |= super::nudge::acted(&name, &result);
+        stop_called |= name == "parar_servidor";
         if result.starts_with("NÃO ") || name == CUT {
             // a recusa aparece para quem acompanha (no CLI, no stderr), não só para o modelo
             let why: String = result.chars().take(90).collect();
@@ -379,7 +392,7 @@ impl Events {
 const TOOL_NAMES: &[&str] = &[
     "terminal", "escrever_arquivo", "editar_arquivo", "ler_arquivo", "procurar", "estrutura",
     "apagar", "iniciar_servidor", "parar_servidor", "abrir_no_navegador", "buscar", "abrir",
-    "mostrar_navegador", "clicar", "digitar", "requests_http",
+    "mostrar_navegador", "clicar", "digitar", "requests_http", "servers_live",
 ];
 
 fn extract_call(v: &Value) -> Option<(String, String)> {

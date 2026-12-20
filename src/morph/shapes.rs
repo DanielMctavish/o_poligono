@@ -2,12 +2,14 @@
 //! fazendo: pensando (processador no soquete, bits correndo pelas trilhas),
 //! buscando (globo com sites acesos), abrindo página (folha com texto correndo), terminal (bloco com
 //! `>_`), criando arquivos (pasta com blocos empilhados), navegador visível
-//! (olho) e pedindo aprovação (a pergunta escrita em partículas).
+//! (olho), pedindo aprovação (a pergunta escrita em partículas) e servidores
+//! rodando (um rack, uma gaveta por porta).
 
 mod ask;
 mod cpu;
 mod draw;
 mod heart;
+mod rack;
 mod skills;
 
 pub use ask::detail;
@@ -37,6 +39,8 @@ pub enum Kind {
     Eye,
     Ask(&'static str),
     Skills,
+    Server,
+    Cube, // nenhuma forma: volta a ser o cubo (o último servidor parou)
 }
 
 impl Kind {
@@ -47,6 +51,8 @@ impl Kind {
         }
         for n in notes.iter().rev() {
             return match n.as_str() {
+                "servidores: nenhum" => Kind::Cube,
+                n if n.starts_with("servidores:") => Kind::Server,
                 n if n.starts_with("buscando:") => Kind::Search,
                 n if n.starts_with("abrindo:") => Kind::Page,
                 n if n.starts_with("requisição:") => Kind::Search,
@@ -85,11 +91,12 @@ pub struct Activity {
     scroll: f64,            // no mapa de skills: até onde rolar (linhas de ramo)
     shown: f64,             // ... e onde a tela está agora (desliza até `scroll`)
     view: std::sync::atomic::AtomicU64, // ... quantas linhas cabem na tela (f64, do último desenho)
+    units: Vec<rack::Unit>, // no rack: as gavetas (uma por porta)
 }
 
 impl Activity {
     pub fn new(kind: Kind) -> Self {
-        Activity { kind, clock: 0.0, flash: 0.0, born: Vec::new(), detail: String::new(), skills: Vec::new(), scroll: 0.0, shown: 0.0, view: 10f64.to_bits().into() }
+        Activity { kind, clock: 0.0, flash: 0.0, born: Vec::new(), detail: String::new(), skills: Vec::new(), scroll: 0.0, shown: 0.0, view: 10f64.to_bits().into(), units: Vec::new() }
     }
 
 
@@ -97,6 +104,7 @@ impl Activity {
         if kind != self.kind {
             self.kind = kind;
             self.born.clear();
+            self.units.clear();
         }
     }
 
@@ -104,10 +112,19 @@ impl Activity {
         self.clock += dt;
         self.shown += (self.scroll - self.shown) * (1.0 - (-dt * 14.0).exp()); // rolagem que desliza
         self.flash = (self.flash - dt * 1.5).max(0.0);
+        // rack: a gaveta que virou areia sai; as de cima deslizam e fecham o buraco
+        let now = self.clock;
+        self.units.retain(|u| u.died.is_none_or(|d| now - d < rack::FALL));
+        for (i, u) in self.units.iter_mut().enumerate() {
+            u.slot += (i as f64 - u.slot) * (1.0 - (-dt * 6.0).exp());
+        }
     }
 
     /// Acompanha os itens novos; os que chegam juntos acendem um após o outro.
     pub fn sync(&mut self, notes: &[String]) {
+        if self.kind == Kind::Server {
+            self.sync_rack(notes);
+        }
         let n = self.kind.items(notes);
         let first = self.born.len();
         if n > first && first > 0 && self.kind == Kind::Term {
@@ -115,6 +132,30 @@ impl Activity {
         }
         for i in first..n {
             self.born.push(self.clock + (i - first) as f64 * 0.45);
+        }
+    }
+
+    /// As gavetas seguem as notas "servidores: ...": porta nova entra, porta que sumiu
+    /// (servidor parado) vira areia. Quem já tinha parado ao chegar aqui aparece e logo cai.
+    fn sync_rack(&mut self, notes: &[String]) {
+        let lists: Vec<Vec<&str>> = notes.iter()
+            .filter_map(|n| n.strip_prefix("servidores: "))
+            .map(|l| if l == "nenhum" { Vec::new() } else { l.split(", ").collect() })
+            .collect();
+        let Some(now) = lists.last() else { return };
+        let (t, mut k) = (self.clock, 0.0);
+        for list in &lists {
+            for &p in list {
+                if !self.units.iter().any(|u| u.label == p) {
+                    let born = t + k * 0.25;
+                    k += 1.0;
+                    let died = (!now.contains(&p)).then_some(born + 1.2);
+                    self.units.push(rack::Unit { label: p.to_string(), born, died, slot: self.units.len() as f64 });
+                }
+            }
+        }
+        for u in self.units.iter_mut().filter(|u| u.died.is_none() && !now.contains(&u.label.as_str())) {
+            u.died = Some((t + 0.3).max(u.born + 0.8));
         }
     }
 
@@ -134,6 +175,7 @@ impl Activity {
             Kind::Page => mul(&rx(-0.2 + 0.08 * (t * 0.6).sin()), &ry(0.35 * (t * 0.4).sin())),
             Kind::Term => mul(&rx(0.28), &ry(-0.45 + 0.35 * (t * 0.5).sin())),
             Kind::Files => mul(&rx(0.35), &ry(0.3 + 0.6 * (t * 0.35).sin())),
+            Kind::Server => mul(&rx(0.22), &ry(-0.5 + 0.3 * (t * 0.4).sin())),
             _ => mul(&rx(0.1 * (t * 0.5).sin()), &ry(0.25 * (t * 0.4).sin())),
         };
         let scale = grid.0.min(grid.1) as f64 * 0.2 * zoom;
@@ -144,6 +186,7 @@ impl Activity {
             Kind::Page => page(&mut pen, t),
             Kind::Term => terminal(&mut pen, t, self.flash),
             Kind::Files => files(&mut pen, t, &self.born),
+            Kind::Server => rack::draw(&mut pen, t, &self.units),
             _ => eye(&mut pen, t),
         }
         pen.pts

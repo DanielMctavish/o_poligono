@@ -73,6 +73,15 @@ impl State {
         }
         let pending = self.llm.pending();
         let kind = Kind::of(&self.llm.notes, pending.as_deref());
+        if kind == Kind::Cube {
+            // o último servidor parou: o rack se desmancha direto no cubo, que segue girando
+            if self.act.is_some() && !self.morph.active() {
+                let shape = self.screen(d, grid);
+                self.morph = Morph::between(&self.cube_pts(grid), &shape, grid, false);
+                self.dirty = true;
+            }
+            return;
+        }
         if self.act.is_none() && kind == Kind::Think && !self.llm.deep() {
             return; // pergunta simples: o cubo fica e vai direto para a resposta
         }

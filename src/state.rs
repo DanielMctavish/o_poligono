@@ -41,6 +41,7 @@ pub struct State {
     pub chart: Option<Chart>, // gráfico de barras 3D (a pose dele é `m`)
     chart_data: Option<crate::chart::Data>, // gráfico esperando o cubo ficar livre
     long_reply: bool,       // a resposta em andamento é longa
+    streamed: usize,        // o tamanho do texto da resposta no último quadro (encolheu: era prefácio de ferramenta)
     cancelled: bool,             // Esc no meio da resposta: descarta o que chegar
     answer: Option<String>, // resposta esperando o cubo se remontar
     last_input: Instant,     // última tecla ou mexida de mouse
@@ -79,6 +80,7 @@ impl State {
             chart: None,
             chart_data: None,
             long_reply: false,
+            streamed: 0,
             cancelled: false,
             answer: None,
             last_input: now,
