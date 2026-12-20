@@ -139,6 +139,14 @@ pub fn approved(what: &str, slot: &Slot) -> bool {
         }
         s.ask = Some(what.to_string());
         s.answer = None;
+        let at = s.at;
+        if let Some(c) = s.console.as_mut() {
+            // o painel diz que é a vez do usuário (não que está trabalhando)
+            c.waiting = true;
+            if c.tall {
+                c.title = format!("passo {} de {} · esperando você aprovar", at.0, at.1);
+            }
+        }
     }
     loop {
         thread::sleep(Duration::from_millis(40));
@@ -149,6 +157,10 @@ pub fn approved(what: &str, slot: &Slot) -> bool {
         }
         if let Some(yes) = s.answer.take() {
             s.ask = None;
+            if let Some(c) = s.console.as_mut() {
+                c.waiting = false;
+                c.step = if yes { "aprovado".into() } else { "recusado".into() };
+            }
             return yes;
         }
     }
@@ -173,7 +185,8 @@ fn exec(cmd: &str, slot: &Slot) -> String {
     let pty = wants_pty(cmd);
     let title = format!("{} $ {cmd}", super::files::pretty(&cwd));
     if let Ok(mut s) = slot.lock() {
-        s.console = Some(super::console::Console::new(title));
+        let what = format!("rodando no terminal · {}", super::files::pretty(&cwd));
+        super::work::command(&mut s, title, cmd, &what);
     }
     let mut command = if pty {
         super::os::pty(&shell, &script)

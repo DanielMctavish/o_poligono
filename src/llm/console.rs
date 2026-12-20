@@ -23,6 +23,10 @@ pub struct Console {
     pub started: Instant,
     pub done: Option<(String, Instant)>, // "concluído em 12 s" / "falhou (código 1)", e quando
     pub tall: bool,            // painel de trabalho (passo da tarefa): mais alto, com cores por linha
+    pub log: Vec<String>,      // o que já passou nesta tarefa (passos e comandos anteriores, apagados), acima de `lines`
+    pub ran: bool,             // este passo rodou um comando: a saída dele fica no histórico
+    pub waiting: bool,         // esperando o usuário aprovar (Enter / Esc)
+    pub cmd_at: Option<usize>, // a linha "$ comando" deste passo, enquanto o comando chega
     state: [(u8, bool); 2],
     keep: usize,               // quantas linhas guardar    // por saída: estado do filtro de ESC (0 texto, 1 ESC, 2 CSI, 3 OSC) e `\r` pendente
 }
@@ -38,6 +42,10 @@ impl Console {
             started: Instant::now(),
             done: None,
             tall: false,
+            log: Vec::new(),
+            ran: false,
+            waiting: false,
+            cmd_at: None,
             state: [(0, false); 2],
             keep: KEEP,
         }
@@ -135,12 +143,29 @@ impl Console {
         self.done = Some((label, Instant::now()));
     }
 
-    /// Para o painel: as linhas terminadas e as que estão em andamento.
+    /// Um comando começa neste painel (o de trabalho continua o mesmo: a saída entra
+    /// embaixo do "$ comando", como num terminal, e o que veio antes fica acima).
+    pub fn begin_command(&mut self, cmd: &str) {
+        let line = format!("{NEW}$ {cmd}");
+        match self.cmd_at.take().filter(|&i| i < self.lines.len()) {
+            Some(i) => self.lines[i] = line,
+            None => self.lines.push(line),
+        }
+        self.live = Default::default();
+        self.state = [(0, false); 2];
+        self.progress = None;
+        self.done = None;
+        self.waiting = false;
+        self.ran = true;
+        self.started = Instant::now();
+        self.step = "rodando…".into();
+    }
+
+    /// Para o painel: o histórico, as linhas terminadas e as que estão em andamento (as últimas `n`).
     pub fn tail(&self, n: usize) -> Vec<&str> {
-        let live: Vec<&str> = self.live.iter().map(String::as_str).filter(|l| !l.trim().is_empty() && !l.contains("__POLIGONO_PWD__")).collect();
-        let take = n.saturating_sub(live.len());
-        let from = self.lines.len().saturating_sub(take);
-        self.lines[from..].iter().map(String::as_str).chain(live).collect()
+        let live = self.live.iter().map(String::as_str).filter(|l| !l.trim().is_empty() && !l.contains("__POLIGONO_PWD__"));
+        let all: Vec<&str> = self.log.iter().chain(&self.lines).map(String::as_str).chain(live).collect();
+        all[all.len().saturating_sub(n)..].to_vec()
     }
 }
 

@@ -29,13 +29,55 @@ fn current(st: &State) -> Option<Console> {
 }
 
 /// Desenha o painel por cima das últimas linhas da área (em `out`, depois do quadro).
+/// Com um pedido de aprovação, o painel vira a pergunta: borda amarela, o que ele quer
+/// fazer por inteiro e as teclas numa faixa amarela (mesmo sem comando rodando).
 pub fn draw(st: &State, d: &Dims, out: &mut String) {
-    if let Some(c) = current(st) {
-        render(&c, d, out);
+    let ask = st.llm.pending();
+    let c = current(st).or_else(|| ask.as_ref().map(|_| Console::new(String::new())));
+    if let Some(mut c) = c {
+        if let Some(what) = &ask {
+            // o que já aconteceu fica acima, apagado; o pedido embaixo, em destaque
+            c.title = "⚠ o Polígono quer fazer isto: aprova?".into();
+            let pending = c.cmd_at; // a linha "$ comando" em espera: ela aparece embaixo, em destaque
+            let bare = |l: &String| format!("{FAINT}{}", l.trim_start_matches([NEW, OLD, FAINT]));
+            let mut before: Vec<String> = c.log.iter().map(bare).collect();
+            before.extend(c.lines.iter().enumerate().filter(|(i, _)| Some(*i) != pending).map(|(_, l)| bare(l)));
+            c.log = before;
+            c.lines = wrap(what, d.wi.saturating_sub(10)).into_iter().map(|l| format!("{NEW}{l}")).collect();
+            c.live = Default::default();
+            c.tall = true;
+        }
+        render(&c, d, out, ask.is_some());
     }
 }
 
-fn render(c: &Console, d: &Dims, out: &mut String) {
+/// Quebra `text` em linhas de até `w` letras.
+fn wrap(text: &str, w: usize) -> Vec<String> {
+    let w = w.max(20);
+    let mut out = Vec::new();
+    for para in text.lines() {
+        let mut line = String::new();
+        for word in para.split(' ') {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > w {
+                out.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+            while line.chars().count() > w {
+                let head: String = line.chars().take(w).collect();
+                line = line.chars().skip(w).collect();
+                out.push(head);
+            }
+        }
+        out.push(line);
+    }
+    out
+}
+
+fn render(c: &Console, d: &Dims, out: &mut String, asking: bool) {
+    let edge = if asking { YELLOW } else { EDGE };
     // o painel de trabalho (código sendo escrito) é mais alto que o do terminal
     let h = if c.tall { (d.hi / 3).clamp(8, 16) } else { (d.hi / 4).clamp(6, 10) }.min(d.hi);
     let w = d.wi.saturating_sub(4);
@@ -49,17 +91,17 @@ fn render(c: &Console, d: &Dims, out: &mut String) {
     // moldura de cima, com o comando
     row(0, out);
     let title: String = c.title.chars().take(w.saturating_sub(6)).collect();
-    paint(out, EDGE, "╭─ ");
+    paint(out, edge, "╭─ ");
     let _ = write!(out, "\x1b[1m");
     paint(out, TEXT, &title);
     let _ = write!(out, "\x1b[22m");
-    paint(out, EDGE, &format!(" {}╮", "─".repeat(w.saturating_sub(title.chars().count() + 5))));
+    paint(out, edge, &format!(" {}╮", "─".repeat(w.saturating_sub(title.chars().count() + 5))));
     // a saída: as últimas linhas
     let body = h - 3;
     let lines = c.tail(body);
     for i in 0..body {
         row(1 + i, out);
-        paint(out, EDGE, "│ ");
+        paint(out, edge, "│ ");
         // as linhas ficam embaixo, perto da barra (a mais nova por último)
         let text = (i + lines.len()).checked_sub(body).and_then(|j| lines.get(j)).copied().unwrap_or("");
         let mark = text.chars().next().filter(|m| [OLD, NEW, FAINT].contains(m));
@@ -68,7 +110,7 @@ fn render(c: &Console, d: &Dims, out: &mut String) {
         let low = text.to_lowercase();
         let color = if let Some(m) = mark {
             if m == OLD { RED } else if m == NEW { GREEN } else { DIM }
-        } else if c.tall {
+        } else if c.tall && !c.ran {
             TEXT // código sendo escrito: "error" no meio do código não é erro
         } else if low.contains("err") || low.contains("fatal") || low.contains("failed") {
             RED
@@ -78,25 +120,42 @@ fn render(c: &Console, d: &Dims, out: &mut String) {
             TEXT
         };
         paint(out, color, &format!("{text:<width$}", width = w - 4));
-        paint(out, EDGE, " │");
+        paint(out, edge, " │");
     }
-    // a barra de progresso e o estado
+    // a barra de progresso e o estado; pedindo aprovação, a faixa amarela com as teclas
     row(h - 2, out);
-    paint(out, EDGE, "│ ");
+    if asking {
+        paint(out, edge, "│ ");
+        let keys = "  ⏎ Enter aprova      a  aprova tudo nesta resposta      Esc  recusa  ";
+        let keys: String = keys.chars().take(w - 4).collect();
+        let _ = write!(out, "\x1b[1m\x1b[48;2;{};{};{}m\x1b[38;2;16;19;26m{keys:<width$}\x1b[22m", YELLOW[0], YELLOW[1], YELLOW[2], width = w - 4);
+        paint(out, edge, " │");
+        row(h - 1, out);
+        paint(out, edge, &format!("╰{}╯", "─".repeat(w.saturating_sub(2))));
+        out.push_str("\x1b[0m");
+        return;
+    }
+    paint(out, edge, "│ ");
     let bar_w = (w / 3).clamp(10, 40);
     let (bar, label) = progress(c, bar_w);
     let _ = write!(out, "\x1b[48;2;{};{};{}m", BG[0], BG[1], BG[2]);
     out.push_str(&bar);
     let label: String = label.chars().take(w.saturating_sub(bar_w + 5)).collect();
     let rest = w.saturating_sub(bar_w + 5);
-    let color = if c.done.as_ref().is_some_and(|(l, _)| l.starts_with("falhou")) { RED } else { DIM };
+    let color = if c.done.as_ref().is_some_and(|(l, _)| l.starts_with("falhou")) {
+        RED
+    } else if c.waiting {
+        YELLOW // a vez é do usuário
+    } else {
+        DIM
+    };
     paint(out, color, &format!(" {label:<rest$}"));
-    paint(out, EDGE, " │");
+    paint(out, edge, " │");
     // moldura de baixo, com o tempo
     row(h - 1, out);
     let time = format!(" {} ", seconds(c.started.elapsed().as_secs_f64()));
     let time = if c.done.is_some() { String::new() } else { time };
-    paint(out, EDGE, &format!("╰{}{}╯", "─".repeat(w.saturating_sub(time.chars().count() + 2)), time));
+    paint(out, edge, &format!("╰{}{}╯", "─".repeat(w.saturating_sub(time.chars().count() + 2)), time));
     out.push_str("\x1b[0m");
 }
 

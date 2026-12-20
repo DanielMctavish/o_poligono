@@ -148,7 +148,8 @@ fn start(cmd: &str, dir: PathBuf, slot: &Slot) -> String {
     };
     let t0 = Instant::now();
     if let Ok(mut s) = slot.lock() {
-        s.console = Some(super::console::Console::new(format!("{} $ {cmd}  (servidor)", super::files::pretty(&dir))));
+        let title = format!("{} $ {cmd}  (servidor)", super::files::pretty(&dir));
+        super::work::command(&mut s, title, cmd, &format!("iniciando o servidor · {}", super::files::pretty(&dir)));
     }
     let mut fed = 0; // o log vai para o painel aos poucos
     let (url, status) = loop {
