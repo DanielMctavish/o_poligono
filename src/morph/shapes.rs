@@ -49,6 +49,7 @@ impl Kind {
             return match n.as_str() {
                 n if n.starts_with("buscando:") => Kind::Search,
                 n if n.starts_with("abrindo:") => Kind::Page,
+                n if n.starts_with("requisição:") => Kind::Search,
                 n if n.starts_with("executando:") || n.starts_with("servidor:") => Kind::Term,
                 n if n.starts_with("abrindo no seu navegador") => Kind::Eye,
                 n if n.starts_with("escreveu:") || n.starts_with("editou:") => Kind::Files,

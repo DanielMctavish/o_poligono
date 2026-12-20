@@ -30,7 +30,8 @@ type Call = (String, String, String);
 pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> Result<(), String> {
     let web = prompt::web_enabled();
     let term = task && shell::mode() != shell::Mode::Off;
-    let steps = if term { MAX_STEPS } else { MAX_TOOLS };
+    // com API cadastrada, uma pergunta pode precisar de consultar (GET) e depois mudar (PATCH)
+    let steps = if term { MAX_STEPS } else if super::http::enabled() { MAX_TOOLS.max(6) } else { MAX_TOOLS };
     let mut searches = 0;
     let base = msgs.first().and_then(|m| m["content"].as_str()).unwrap_or("").to_string();
     let mut written: Vec<String> = Vec::new(); // arquivos que já saíram do histórico
@@ -135,6 +136,8 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
             } else {
                 files::write(&path, v["conteudo"].as_str().unwrap_or(""), slot)
             }
+        } else if let Some(r) = super::http::call(&name, &v, slot) {
+            r
         } else if let Some(r) = super::project::call(&name, &v, slot).or_else(|| super::servers::call(&name, &v, slot)) {
             r
         } else if name == "apagar" {
@@ -359,7 +362,7 @@ impl Events {
 const TOOL_NAMES: &[&str] = &[
     "terminal", "escrever_arquivo", "editar_arquivo", "ler_arquivo", "procurar", "estrutura",
     "apagar", "iniciar_servidor", "parar_servidor", "abrir_no_navegador", "buscar", "abrir",
-    "mostrar_navegador", "clicar", "digitar",
+    "mostrar_navegador", "clicar", "digitar", "requests_http",
 ];
 
 fn extract_call(v: &Value) -> Option<(String, String)> {

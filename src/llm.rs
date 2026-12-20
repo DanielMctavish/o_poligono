@@ -18,6 +18,7 @@ pub mod gpu;
 mod work;
 mod jsx;
 mod fans;
+mod http;
 mod model;
 mod nudge;
 mod os;
@@ -322,7 +323,7 @@ fn strip_raw_tool_json(text: &str) -> &str {
             let looks_like_call = head.contains("\"arguments\"")
                 || ["\"escrever_arquivo\"", "\"editar_arquivo\"", "\"ler_arquivo\"", "\"terminal\"",
                     "\"procurar\"", "\"estrutura\"", "\"apagar\"", "\"iniciar_servidor\"",
-                    "\"parar_servidor\"", "\"abrir_no_navegador\"", "\"buscar\"", "\"abrir\""]
+                    "\"parar_servidor\"", "\"abrir_no_navegador\"", "\"buscar\"", "\"abrir\"", "\"requests_http\""]
                     .iter()
                     .any(|t| head.contains(t));
             if looks_like_call {

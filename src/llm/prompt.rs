@@ -89,6 +89,14 @@ de um site). A janela só aparece com mostrar_navegador, e só quando o usuário
 menos que o usuário peça exatamente isso. Se aparecer a verificação \"não sou um robô\", não \
 tente contornar: diga ao usuário que ele pode pedir para mostrar o navegador e resolvê-la lá.";
 
+const HTTP: &str = "Você também chama as APIs do usuário pela ferramenta requests_http (o endereço e o login \
+já estão configurados: passe a api, o método e o caminho). Use-a quando ele pedir para consultar, criar, mudar ou \
+apagar algo num desses sistemas, seguindo À RISCA as INSTRUÇÕES FIXAS do sistema: rotas, onde vai o id (query ou \
+caminho), nomes exatos dos campos e status, campos obrigatórios e limites. Nunca invente rota, campo ou valor: se \
+falta um dado obrigatório, pergunte ao usuário antes. Para mudar um registro, consulte-o com GET primeiro. Não \
+peça confirmação em texto: o sistema mostra a requisição e ele aprova. Depois, diga o que aconteceu com o status \
+devolvido; se falhou, explique o erro da resposta.";
+
 /// Quem criou o Polígono. `{prog}` e `{tech}` são os anos de experiência, contados
 /// a partir do ano atual (o ano corrente conta).
 const CREATOR: &str = "Sobre o seu criador: você foi criado por Daniel Mctavish, também \
@@ -165,6 +173,10 @@ fn system(task: bool) -> String {
     if task && super::browser::enabled() {
         s.push_str("\n\n");
         s.push_str(BROWSER);
+    }
+    if super::http::enabled() {
+        s.push_str("\n\n");
+        s.push_str(HTTP);
     }
     if web_enabled() {
         s.push_str("\n\n");

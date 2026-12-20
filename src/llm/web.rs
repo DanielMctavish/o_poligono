@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-mod engines;
+pub(super) mod engines;
 mod facts;
 mod free;
 mod google;

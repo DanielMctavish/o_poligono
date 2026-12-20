@@ -37,6 +37,7 @@ pub fn acted(name: &str, result: &str) -> bool {
             ["ls", "cat", "pwd", "find", "grep", "rg", "head", "tail", "echo", "which", "tree", "wc", "file", "stat"]
                 .iter().any(|r| cmd.split(&['&', ';', '|'][..]).last().unwrap_or("").trim().split_whitespace().next() == Some(*r))
         }),
+        "requests_http" => result.starts_with("STATUS 2"),
         _ => false,
     }
 }

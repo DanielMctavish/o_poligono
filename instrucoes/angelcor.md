@@ -157,6 +157,15 @@ Outros acessos:
 - Agentes do Triunfo AI usam as ferramentas criar_contrato e atualizar_contrato (Agent/services/agentContractTools.ts), que chamam os mesmos usecases. As rotas POST e PATCH diretas ficam bloqueadas para eles.
 - AngelBridge: /bridge/:key com GET, POST e PATCH ?contractId=. Age como o colaborador dono do cartão e tem cotas por plano.
 
+## Chamando a API (ferramenta requests_http, api "angelcor")
+- Passe só o caminho, com o id na query: /contract/find?contractId=ID. O endereço e o token já estão configurados.
+- O corpo é JSON em snake_case, com os nomes exatos desta página. Números vão como números: 350.5, não "350,50".
+- Use SÓ os dados que o usuário deu. NUNCA invente cliente, CPF, nome, e-mail, endereço, clientId nem proposalId: se ele não deu, deixe o campo de fora.
+- Faltou um obrigatório (status com observations, bank, installment_value, installment_count, estimated_rate, final_value)? Pergunte antes de enviar.
+- Para mudar um contrato: GET /contract/find?contractId=ID primeiro, depois PATCH /contract/update?contractId=ID com só os campos que mudam.
+- Exemplo de criação: POST /contract/create-contract com {"status":{"status":"PENDÊNCIA","observations":"..."},"bank":"104 | CAIXA","installment_value":350.5,"installment_count":84,"estimated_rate":1.8,"final_value":25000}.
+- Listagem: GET /contract/list?take=10 (sempre com take, senão conta como exportação completa e pode dar 429).
+
 ## Glossário
 - **Cliente:** Client. No contrato, clientId mais uma cópia em clientInformation.
 - **Colaborador:** Colaborator.function (Vendedor, Coordenador, COORDENADOR GERAL, Operacional, Financeiro). O dono do contrato é client.colaboratorId.
