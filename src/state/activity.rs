@@ -18,7 +18,7 @@ impl State {
         }
     }
 
-    fn cube_pts(&self, grid: (usize, usize, usize)) -> Pts {
+    pub(super) fn cube_pts(&self, grid: (usize, usize, usize)) -> Pts {
         sample_cube(&Scene::new(&self.m, self.bevel_size()), self.proj(grid), grid, self.scheme)
     }
 

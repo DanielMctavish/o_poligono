@@ -63,6 +63,8 @@ pub struct Morph {
     pub dots: Vec<Dot>,
     pub size: f64, // espaçamento entre partículas (fração da largura)
     handoff: bool, // ao chegar, some e deixa o desenho sólido assumir (gráfico)
+    hold: Option<f64>, // teto do progresso: a montagem da abertura espera a LLM aqui
+    dur: Option<f64>,  // duração própria (a abertura é mais lenta que o efeito)
 }
 
 impl Morph {
@@ -112,7 +114,7 @@ impl Morph {
                 Particle { src, ctrl, dst, c0, c1: colors[t], delay: rng.next() * MAX_DELAY, phase: rng.range(0.0, 6.283) }
             })
             .collect();
-        let mut m = Morph { parts, p: 0.0, dir: 1.0, clock: 0.0, dots: Vec::new(), size: spacing[0], handoff: false };
+        let mut m = Morph { parts, p: 0.0, dir: 1.0, clock: 0.0, dots: Vec::new(), size: spacing[0], handoff: false, hold: None, dur: None };
         m.step(0.0);
         m
     }
@@ -134,7 +136,7 @@ impl Morph {
             })
             .collect();
         let size = grid.2 as f64 / grid.0 as f64;
-        let mut m = Morph { parts, p: 1.0, dir: -1.0, clock: 0.0, dots: Vec::new(), size, handoff: false };
+        let mut m = Morph { parts, p: 1.0, dir: -1.0, clock: 0.0, dots: Vec::new(), size, handoff: false, hold: None, dur: None };
         m.step(0.0);
         m
     }
@@ -167,9 +169,41 @@ impl Morph {
             .collect();
         let (p, dir) = if to_shape { (0.0, 1.0) } else { (1.0, -1.0) };
         let size = grid.2 as f64 / grid.0 as f64;
-        let mut m = Morph { parts, p, dir, clock: 0.0, dots: Vec::new(), size, handoff: to_shape };
+        let mut m = Morph { parts, p, dir, clock: 0.0, dots: Vec::new(), size, handoff: to_shape, hold: None, dur: None };
         m.step(0.0);
         m
+    }
+
+    /// A abertura: partículas entram pelas bordas, num redemoinho, e montam o cubo
+    /// (`cube`, os pontos dele na tela). Ao chegar, somem e o cubo sólido assume.
+    /// Com `set_hold`, a montagem para antes do fim (o cubo incompleto) até a LLM carregar.
+    pub fn assemble(cube: &[([f64; 2], [f64; 3])], grid: (usize, usize, usize)) -> Self {
+        if cube.is_empty() {
+            return Morph::default();
+        }
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |t| t.as_nanos() as u64);
+        let mut rng = Rng(seed | 1);
+        let parts = cube
+            .iter()
+            .map(|&(dst, c1)| {
+                // de um anel em volta do centro, boa parte fora da tela
+                let (a, r) = (rng.range(0.0, std::f64::consts::TAU), rng.range(0.55, 0.95));
+                let src = [0.5 + r * a.cos(), 0.5 + r * a.sin()];
+                // o controle gira o caminho: elas chegam em espiral
+                let (ca, cr) = (a + rng.range(0.9, 1.6), r * rng.range(0.35, 0.6));
+                let ctrl = [0.5 + cr * ca.cos(), 0.5 + cr * ca.sin()];
+                Particle { src, ctrl, dst, c0: c1.map(|c| c * 0.35), c1, delay: rng.next() * MAX_DELAY, phase: rng.range(0.0, 6.283) }
+            })
+            .collect();
+        let size = grid.2 as f64 / grid.0 as f64;
+        let mut m = Morph { parts, p: 0.0, dir: 1.0, clock: 0.0, dots: Vec::new(), size, handoff: true, hold: None, dur: Some(2.8) };
+        m.step(0.0);
+        m
+    }
+
+    /// Teto do progresso (0–1), ou `None` para terminar.
+    pub fn set_hold(&mut self, hold: Option<f64>) {
+        self.hold = hold;
     }
 
     /// Avança o tempo e recalcula as posições (em paralelo).
@@ -179,7 +213,10 @@ impl Morph {
             return false;
         }
         self.clock += dt;
-        self.p = (self.p + self.dir * dt / DURATION).clamp(0.0, 1.0);
+        self.p = (self.p + self.dir * dt / self.dur.unwrap_or(DURATION)).clamp(0.0, 1.0);
+        if let Some(cap) = self.hold.filter(|_| self.dir > 0.0) {
+            self.p = self.p.min(cap); // esperando: não passa do teto
+        }
         if (self.p <= 0.0 && self.dir < 0.0) || (self.p >= 1.0 && self.handoff) {
             *self = Morph::default(); // voltou a ser cubo (ou a forma sólida assumiu)
             return true;
@@ -264,4 +301,26 @@ fn text_in(d: &Dims, spacing: [f64; 2], scheme: Scheme, (px, cols, rows): (Vec<(
         }
     }
     (pts, colors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Morph;
+
+    #[test]
+    fn abertura_espera_a_llm() {
+        let cube: Vec<([f64; 2], [f64; 3])> = (0..50).map(|i| ([0.4 + i as f64 * 0.004, 0.5], [200.0, 120.0, 80.0])).collect();
+        let mut m = Morph::assemble(&cube, (100, 100, 2));
+        assert!(m.active());
+        m.set_hold(Some(0.9));
+        for _ in 0..400 {
+            m.step(0.05); // 20 s esperando: nunca completa
+        }
+        assert!(m.active() && (m.p - 0.9).abs() < 1e-9);
+        m.set_hold(None); // a LLM carregou
+        for _ in 0..40 {
+            m.step(0.05);
+        }
+        assert!(!m.active(), "montada, as partículas somem e o cubo sólido assume");
+    }
 }

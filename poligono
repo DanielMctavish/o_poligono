@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # O Polígono — atalho para rodar o cubo (macOS e Linux).
 #
-#   ./poligono        abre na etapa 1, parado (espaço dá a partida)
-#   ./poligono 8      abre direto na etapa 8 (alta definição)
+#   ./poligono        abre na etapa 8 (alta definição): as partículas montam o cubo
+#                     enquanto a LLM carrega, e formado ele gira sozinho (espaço pausa)
+#   ./poligono 1      abre em outra etapa (1 a 8)
 #
 # Na primeira vez: se o Rust não estiver instalado, oferece instalar (rustup,
 # o instalador oficial) e, no Linux, o compilador C que ele usa. Compila

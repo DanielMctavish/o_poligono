@@ -89,6 +89,7 @@ pub fn handle(st: &mut State, b: &mut Buffers, ev: Event) -> Flow {
 
 /// Quadro a quadro: rotação, suavização e a resposta da LLM.
 pub fn tick(st: &mut State, b: &Buffers) {
+    st.boot_step(&b.d, (b.hd.w, b.hd.h));
     st.advance();
     st.smooth();
     st.poll_llm(&b.d, (b.hd.w, b.hd.h));

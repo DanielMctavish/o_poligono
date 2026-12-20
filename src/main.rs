@@ -1,6 +1,7 @@
 //! O Polígono — o cubo em etapas, no terminal. Uso: `./poligono [etapa]`.
 //! Etapas: 1 vértices · 2 arestas · 3–5 pontos com luz · 6 faces · 7 bordas suaves · 8 alta
-//! definição (Ghostty/Kitty). Abre na 1, parado. Teclas: 1–8 etapa · espaço pausa · c cor
+//! definição (Ghostty/Kitty). Abre na 8: as partículas montam o cubo enquanto a LLM carrega
+//! (o Enter espera), e formado ele gira sozinho. Teclas: 1–8 etapa · espaço pausa · c cor
 //! · b chanfro · +/- zoom · m threads · q sai · mouse gira/zoom · Enter (3+): pergunte à LLM.
 
 mod canvas;

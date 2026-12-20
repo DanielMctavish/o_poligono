@@ -90,6 +90,10 @@ fn push_status(st: &State, d: &Dims, threads: usize, out: &mut String) {
         let line = format!(" ⚠ o Polígono quer {cmd}   (Enter aprova · a aprova tudo nesta resposta · Esc recusa)");
         return push_padded(out, &line, d.cols);
     }
+    if st.booting() {
+        let line = format!(" ◆ o Polígono está se formando: carregando a LLM… {}s   (enter libera quando ele se completar · q sai)", st.boot_secs());
+        return push_padded(out, &line, d.cols);
+    }
     if let Some(q) = &st.typing {
         let memory = match st.llm.turns() {
             0 => String::new(),

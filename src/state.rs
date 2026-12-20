@@ -2,6 +2,7 @@
 //! As respostas da LLM (texto, areia e gráfico) ficam em `state/reply.rs`.
 
 mod activity;
+mod boot;
 mod reply;
 
 use std::time::Instant;
@@ -44,6 +45,7 @@ pub struct State {
     answer: Option<String>, // resposta esperando o cubo se remontar
     last_input: Instant,     // última tecla ou mexida de mouse
     idle_spin: bool,         // voltou a ser cubo por ociosidade: gira até falarem de novo
+    boot: Option<boot::Boot>, // a abertura: as partículas montam o cubo enquanto a LLM carrega
 }
 
 fn initial_pose() -> Mat {
@@ -81,6 +83,7 @@ impl State {
             answer: None,
             last_input: now,
             idle_spin: false,
+            boot: Some(boot::Boot::new()),
             mouse: Mouse { pressed: false, last: (0, 0), down: (0, 0), moved: false, last_move: now, panning: None },
         }
     }
@@ -179,7 +182,7 @@ impl State {
 
     /// Enter: abre a próxima pergunta (com o cubo ou com a resposta na tela).
     pub fn on_enter(&mut self) {
-        if self.stage < 3 || self.llm.busy() {
+        if self.stage < 3 || self.llm.busy() || self.booting() {
             return;
         }
         self.typing = Some(String::new());

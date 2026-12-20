@@ -51,8 +51,8 @@ pub const DEFAULT_BEVEL: usize = 2;
 pub const MIN_COLS: usize = 40;
 pub const MIN_ROWS: usize = 12;
 
-pub const DEFAULT_STAGE: usize = 1;
-pub const START_PAUSED: bool = true; // começa parado; espaço dá a partida
+pub const DEFAULT_STAGE: usize = 8; // alta definição (sem imagens no terminal, aparece a 7)
+pub const START_PAUSED: bool = true; // parado enquanto se monta; formado, gira sozinho (espaço pausa)
 /// Segundos sem interação com a resposta na tela até o Polígono voltar a ser cubo (e girar).
 pub const IDLE_SECS: u64 = 7;
 /// Com um texto longo aberto, espera mais antes de voltar ao cubo (tempo de ler).
