@@ -18,6 +18,7 @@ pub mod gpu;
 mod work;
 mod jsx;
 mod fans;
+mod model;
 mod nudge;
 mod os;
 mod style;
@@ -57,6 +58,7 @@ struct Stream {
     console: Option<console::Console>, // o comando rodando agora (ou o último), para o painel
     work: bool,          // tarefa: o painel de trabalho mostra cada passo
     at: (usize, usize),  // o passo atual e o limite
+    skip_history: bool,  // comandos internos (ex.: troca de modelo) não entram no histórico da LLM
 }
 type Slot = Arc<Mutex<Stream>>;
 
@@ -89,6 +91,7 @@ impl Drop for Llm {
     fn drop(&mut self) {
         browser::shutdown();
         servers::stop(""); // e os servidores que ele subiu também param
+        model::shutdown(); // e o llama-server se trocamos o modelo em tempo de execução
     }
 }
 
@@ -163,6 +166,51 @@ impl Llm {
         self.asked = None;
     }
 
+    /// Trata pedidos diretos de consulta ou troca de modelo local (`qwen3` ↔ `coder`).
+    /// Retorna `true` se o pedido foi atendido aqui (sem enviar à LLM).
+    pub fn handle_model(&mut self, question: &str) -> bool {
+        let Some(action) = model::parse(question) else { return false };
+        match model::plan(action) {
+            Ok(answer) => {
+                let slot: Slot = Arc::new(Mutex::new(Stream {
+                    raw: answer,
+                    done: true,
+                    skip_history: true,
+                    ..Default::default()
+                }));
+                self.slot = Some(slot);
+                self.asking = question.to_string();
+                self.text.clear();
+                self.notes.clear();
+                self.seen = 0;
+                self.asked = None;
+            }
+            Err(target) => {
+                let slot: Slot = Arc::new(Mutex::new(Stream {
+                    skip_history: true,
+                    ..Default::default()
+                }));
+                self.slot = Some(slot.clone());
+                self.asking = question.to_string();
+                self.text.clear();
+                self.notes.clear();
+                self.seen = 0;
+                self.asked = Some(std::time::Instant::now());
+                thread::spawn(move || {
+                    let result = model::switch_to(target, &slot);
+                    if let Ok(mut s) = slot.lock() {
+                        match result {
+                            Ok(msg) => s.raw = msg,
+                            Err(e) => s.err = Some(e),
+                        }
+                        s.done = true;
+                    }
+                });
+            }
+        }
+        true
+    }
+
     pub fn ask(&mut self, question: String) {
         let slot: Slot = Arc::default();
         self.slot = Some(slot.clone());
@@ -205,19 +253,24 @@ impl Llm {
             return if grew { Poll::Grew } else { Poll::Idle };
         }
         let err = s.err.clone();
+        let skip_history = s.skip_history;
         drop(s);
         self.slot = None;
         match err {
             Some(e) if self.text.is_empty() => Poll::Done(Err(e)),
             _ if self.text.is_empty() => Poll::Done(Err("Resposta vazia".into())),
             _ => {
-                let mut kept: String = self.text.chars().take(MEMORY_CHARS).collect();
-                if kept.len() < self.text.len() {
-                    kept.push_str(" [...]");
+                if !skip_history {
+                    let mut kept: String = self.text.chars().take(MEMORY_CHARS).collect();
+                    if kept.len() < self.text.len() {
+                        kept.push_str(" [...]");
+                    }
+                    self.history.push((std::mem::take(&mut self.asking), kept));
+                    let extra = self.history.len().saturating_sub(MEMORY);
+                    self.history.drain(..extra);
+                } else {
+                    self.asking.clear();
                 }
-                self.history.push((std::mem::take(&mut self.asking), kept));
-                let extra = self.history.len().saturating_sub(MEMORY);
-                self.history.drain(..extra);
                 Poll::Done(Ok(self.text.clone()))
             }
         }
@@ -260,6 +313,33 @@ fn strip_think(text: &str) -> &str {
     }
 }
 
+/// Esconde o início de uma chamada de ferramenta em JSON puro enquanto chega em streaming.
+fn strip_raw_tool_json(text: &str) -> &str {
+    if let Some(pos) = text.find("\"name\"") {
+        let before = &text[..pos];
+        if let Some(brace) = before.rfind('{') {
+            let head = text[brace..].trim_start();
+            let looks_like_call = head.contains("\"arguments\"")
+                || ["\"escrever_arquivo\"", "\"editar_arquivo\"", "\"ler_arquivo\"", "\"terminal\"",
+                    "\"procurar\"", "\"estrutura\"", "\"apagar\"", "\"iniciar_servidor\"",
+                    "\"parar_servidor\"", "\"abrir_no_navegador\"", "\"buscar\"", "\"abrir\""]
+                    .iter()
+                    .any(|t| head.contains(t));
+            if looks_like_call {
+                let mut cut = brace;
+                let prefix = text[..cut].trim_end();
+                if let Some(fence) = prefix.rfind("```") {
+                    if prefix[fence..].lines().count() <= 1 {
+                        cut = fence;
+                    }
+                }
+                return &text[..cut];
+            }
+        }
+    }
+    text
+}
+
 /// Uma linha de texto corrido sem o markdown: títulos (`## `), negrito
 /// (`**`), crases e marcadores `* `. Preserva `*x`, `__dirname`, BEM (`bloco__elemento`),
 /// `#[derive]` e afins.
@@ -280,8 +360,9 @@ fn clean(text: &str) -> String {
     let mut out = String::new();
     let mut code = false;
     let text = strip_think(text);
-    // uma chamada de ferramenta escrita como texto nunca aparece para o usuário
+    // uma chamada de ferramenta escrita como texto (XML ou JSON puro) nunca aparece para o usuário
     let text = text.split_once("<tool_call>").map_or(text, |(before, _)| before);
+    let text = strip_raw_tool_json(text);
     // uma cerca ainda chegando ("`", "``") não vira texto: espera completar
     let open = text.rsplit('\n').next().map(str::trim_start).unwrap_or("");
     let text = if !open.is_empty() && open.len() < 3 && "```".starts_with(open) { &text[..text.len() - open.len()] } else { text };

@@ -13,21 +13,24 @@ pub fn tools(web: bool, term: bool) -> Value {
         all.extend(web_tools().as_array().cloned().unwrap_or_default());
     }
     if term {
+        let desk = super::os::desktop();
+        let desk_s = desk.display();
         all.push(json!({ "type": "function", "function": {
             "name": "terminal",
             "description": format!("Executa um comando no terminal do sistema do usuário ({}) e devolve a saída, \
                 os erros e o código de saída. O usuário aprova cada comando antes. `cd` vale para os comandos \
-                seguintes. Não use programas interativos (vim, top, less) nem servidores (para eles: iniciar_servidor); limite de 3 min.", super::os::system()),
+                seguintes. Sempre coloque caminhos com espaço ou acento entre aspas duplas (ex.: cd \"{desk_s}/meu-projeto\"). \
+                Não use programas interativos (vim, top, less) nem servidores (para eles: iniciar_servidor); limite de 3 min.", super::os::system()),
             "parameters": { "type": "object", "required": ["comando"],
-                "properties": { "comando": { "type": "string", "description": "a linha de comando, ex.: ls -la ~/Desktop" } } } } }));
+                "properties": { "comando": { "type": "string", "description": format!("a linha de comando, ex.: ls -la \"{desk_s}\"") } } } } }));
         all.push(json!({ "type": "function", "function": {
             "name": "escrever_arquivo",
-            "description": "Cria (ou substitui) um arquivo de texto com o conteúdo exato dado, criando as pastas que \
+            "description": format!("Cria (ou substitui) um arquivo de texto com o conteúdo exato dado, criando as pastas que \
                 faltarem. Use para escrever código e projetos: um arquivo por chamada, conteúdo completo. \
-                Caminho absoluto, com ~ (ex.: ~/Desktop/servidor/index.js) ou relativo à pasta atual do terminal.",
+                Caminho absoluto (ex.: {desk_s}/servidor/index.js), com ~ ou relativo à pasta atual do terminal."),
             "parameters": { "type": "object", "required": ["caminho", "conteudo"],
                 "properties": {
-                    "caminho": { "type": "string", "description": "onde salvar, ex.: ~/Desktop/servidor/package.json" },
+                    "caminho": { "type": "string", "description": format!("onde salvar, ex.: {desk_s}/servidor/package.json") },
                     "conteudo": { "type": "string", "description": "o texto completo do arquivo" } } } } }));
         all.extend(super::project::tools());
         all.push(files::trash_tool());

@@ -22,19 +22,24 @@ const ACTION: &[&str] = &[
     "remova", "remove", "remover", "apague", "apaga", "apagar", "exclua", "exclui", "excluir", "delete", "deleta",
     "rode", "roda", "rodar", "execute", "executa", "executar", "instale", "instala", "instalar", "abra", "abre",
     "abrir", "inicie", "inicia", "iniciar", "suba", "sobe", "corrija", "corrige", "corrigir", "conserte", "conserta",
-    "implemente", "implementa", "refatore", "refatora", "salve", "salva", "salvar", "gere", "gera", "monte", "monta",
-    "liste", "lista", "listar", "mostre", "pare", "parar", "renomeie", "mova", "copie", "baixe", "compile", "teste",
-    "testar", "confira", "verifique", "faca", "faz", "configure", "integre", "extraia", "converta", "deixa", "deixe", "deixar",
-    "melhora", "melhore", "melhorar", "estiliza", "estilize", "estilizar", "ajusta", "ajuste", "ajustar", "arruma",
-    "arrume", "atualiza", "atualize", "modifica", "modifique", "aplica", "aplique", "refaz", "refaca", "escreva",
-    "escreve", "construa", "desenvolva", "personalize", "transforme", "embeleze", "reescreva",
+    "implemente", "implementa", "implementar", "refatore", "refatora", "salve", "salva", "salvar", "gere", "gera", "gerar",
+    "monte", "monta", "montar", "liste", "lista", "listar", "mostre", "pare", "parar", "renomeie", "mova", "copie",
+    "baixe", "compile", "teste", "testar", "confira", "verifique", "faca", "faz", "fazer", "configure", "integre",
+    "extraia", "converta", "deixa", "deixe", "deixar", "melhora", "melhore", "melhorar", "estiliza", "estilize",
+    "estilizar", "ajusta", "ajuste", "ajustar", "arruma", "arrume", "atualiza", "atualize", "modifica", "modifique",
+    "aplica", "aplique", "refaz", "refaca", "escreva", "escreve", "escrever", "construa", "constroi", "construir",
+    "desenvolva", "desenvolve", "desenvolver", "codifique", "codifica", "programe", "programa", "prepare", "prepara",
+    "bota", "bote", "botar", "poe", "ponha", "joga", "jogue", "jogar", "manda", "mande", "quero", "preciso",
+    "personalize", "transforme", "embeleze", "reescreva",
 ];
 const PLACE: &[&str] = &[
     "arquivo", "arquivos", "pasta", "pastas", "terminal", "projeto", "desktop", "computador", "servidor", "navegador",
-    "localhost", "diretorio", "app", "aplicacao", "site", "repositorio", "comando", "pagina", "paginas", "landing",
-    "tela", "telas", "html", "css", "index", "layout", "visual", "codigo", "componente", "formulario", "secao",
-    "estilizacao", "estilo", "design", "cores", "fonte", "botao", "cabecalho", "rodape", "menu",
-    "hero", "navbar", "card", "cards", "banner", "depoimentos", "precos", "modal", "botoes",
+    "localhost", "diretorio", "app", "aplicacao", "api", "backend", "frontend", "front", "site", "web", "webapp",
+    "loja", "portfolio", "portifolio", "dashboard", "calculadora", "jogo", "script", "programa", "sistema", "crud",
+    "repositorio", "comando", "pagina", "paginas", "landing", "tela", "telas", "html", "htm", "css", "index",
+    "layout", "visual", "codigo", "componente", "formulario", "secao", "estilizacao", "estilo", "design", "cores",
+    "fonte", "botao", "cabecalho", "rodape", "menu", "hero", "navbar", "card", "cards", "banner", "depoimentos",
+    "precos", "modal", "botoes", "maquina", "pc", "disco", "downloads", "documentos", "documents",
 ];
 /// Crítica ao que foi feito ("ficou simples", "tá feio"): é um pedido para melhorar ou corrigir.
 const VERDICT: &[&str] = &[
@@ -72,8 +77,13 @@ pub fn of(question: &str, history: &[(String, String)]) -> Scope {
     let asks = ["como ", "o que ", "qual ", "quais ", "por que ", "porque ", "quando ", "onde ", "existe ", "da pra "]
         .iter().any(|a| q.trim_start().starts_with(a));
     let mine = ["pra mim", "para mim", "no meu", "na minha", "nos meus", "nas minhas"].iter().any(|m| q.contains(m));
-    let mut task = project.is_some() || question.contains("~/") || (has(ACTION) && has(PLACE) && (!asks || mine))
-        || (has(VERDICT) && has(PLACE) && !asks) || q.contains("nao funciona") || q.contains("nao abre") || q.contains("nao abriu");
+    let explicit_local = q.contains("area de trabalho")
+        || has(&["desktop", "computador", "pasta", "diretorio", "arquivo", "arquivos", "terminal", "maquina", "pc", "downloads", "documentos", "documents"]);
+    let has_place = has(PLACE) || explicit_local;
+    let can_do = q.trim_start().starts_with("da pra ");
+    let mut task = project.is_some() || question.contains("~/")
+        || (has(ACTION) && has_place && (!asks || mine || (can_do && explicit_local)))
+        || (has(VERDICT) && has_place && !asks) || q.contains("nao funciona") || q.contains("nao abre") || q.contains("nao abriu");
     // "sim", "pode rodar", "e agora?" ou "deixa ela mais bonita": continua a tarefa anterior
     let before = history.last().is_some_and(|(q, _)| of(q, &[]).task);
     if !task && before && (!asks || mine) && (words.len() <= 6 || has(ACTION) || has(VERDICT)) {
@@ -264,6 +274,11 @@ mod tests {
         assert!(of("o site tá muito básico", &[]).task);
         assert!(of("ficou sem graça, as cores estão apagadas e o cabeçalho está desalinhado", &h).task);
         assert!(!of("qual estilo de layout é mais simples para iniciantes?", &[]).task);
+        assert!(of("faz uma api e coloca no meu desktop", &[]).task);
+        assert!(of("faz uma api e coloca na minha área de trabalho", &[]).task);
+        assert!(of("da pra criar um html na area de trabalho?", &[]).task);
+        assert!(of("cria uma loja de perfumes", &[]).task);
+        assert!(!of("o que é uma api?", &[]).task);
     }
 
     #[test]

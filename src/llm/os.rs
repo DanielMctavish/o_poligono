@@ -40,19 +40,53 @@ pub fn pty(shell: &str, script: &str) -> Command {
     c
 }
 
-/// A pasta do desktop: `~/Desktop`, ou a que o Linux configurou (`xdg-user-dir DESKTOP`).
+/// A pasta do desktop: no macOS, `~/Desktop`; no Linux, consulta `xdg-user-dir DESKTOP`
+/// (e `~/.config/user-dirs.dirs`), e se `~/Desktop` não existir ou estiver vazia, procura
+/// nomes localizados comuns como `Área de trabalho`.
 pub fn desktop() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let plain = home().join("Desktop");
-        if plain.is_dir() || !LINUX {
+        let h = home();
+        let plain = h.join("Desktop");
+        if !LINUX {
             return plain;
         }
-        Command::new("xdg-user-dir").arg("DESKTOP").output().ok()
-            .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
-            .filter(|p| p.is_dir() && *p != home())
-            .unwrap_or(plain)
+        let xdg = xdg_desktop(&h);
+        if let Some(ref p) = xdg {
+            if *p != plain {
+                return p.clone();
+            }
+        }
+        if plain.is_dir() && !is_empty_dir(&plain) {
+            return plain;
+        }
+        for name in ["Área de trabalho", "Área de Trabalho", "Area de trabalho", "Area de Trabalho", "Escritório", "Escritorio"] {
+            let cand = h.join(name);
+            if cand.is_dir() {
+                return cand;
+            }
+        }
+        xdg.unwrap_or(plain)
     }).clone()
+}
+
+fn is_empty_dir(p: &Path) -> bool {
+    std::fs::read_dir(p).map_or(true, |mut it| it.next().is_none())
+}
+
+fn xdg_desktop(home: &Path) -> Option<PathBuf> {
+    if let Some(p) = Command::new("xdg-user-dir").arg("DESKTOP").output().ok()
+        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
+        .filter(|p| p.is_dir() && *p != home)
+    {
+        return Some(p);
+    }
+    let cfg = std::fs::read_to_string(home.join(".config/user-dirs.dirs")).ok()?;
+    let line = cfg.lines().find(|l| l.trim_start().starts_with("XDG_DESKTOP_DIR="))?;
+    let val = line.split_once('=')?.1.trim().trim_matches('"');
+    let expanded = val.replace("$HOME", &home.to_string_lossy());
+    let p = PathBuf::from(expanded);
+    (p.is_dir() && p != home).then_some(p)
 }
 
 /// Os navegadores (Chrome e parentes) que o Polígono sabe controlar, onde costumam estar.

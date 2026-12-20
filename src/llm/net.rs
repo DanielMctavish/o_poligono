@@ -39,7 +39,7 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     let mut nudged = false; // já pediu de novo depois de uma volta vazia
     let started = std::time::SystemTime::now(); // arquivos mudados depois disto são desta tarefa (npm create incluso)
     let (mut last_bad, mut warned, mut promised, mut acted) = (false, false, false, false); // falhou / avisou / prometeu sem fazer
-    let (mut limit, mut squeezed, mut seen) = (steps, false, Vec::new()); // limit cresce uma vez: passos acabaram sem nada feito
+    let (mut limit, mut squeezed, mut seen, mut force_tool) = (steps, false, Vec::new(), false); // limit cresce uma vez: passos acabaram sem nada feito
     slot.lock().map_err(|_| "A LLM falhou")?.work = term; // tarefa: o painel de trabalho mostra cada passo
     for step in 0..=steps + 3 {
         if step > limit {
@@ -51,32 +51,38 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
         }
         let offer = step < limit && (term || searches < MAX_TOOLS) && refused < 2;
         let tools = offer.then(|| super::catalog::tools(web && searches < MAX_TOOLS, term));
-        let got = match turn(&msgs, slot, tools.clone()) {
+        let got = match turn(&msgs, slot, tools.clone(), force_tool) {
+            Err(e) if e == "LLM erro 400" && force_tool => {
+                turn(&msgs, slot, tools, false)?
+            }
             Err(e) if e == "LLM erro 400" && !squeezed => {
                 squeezed = true; // a LLM recusou o tamanho: espreme o histórico e tenta de novo
                 super::context::squeeze(&mut msgs);
-                turn(&msgs, slot, tools)?
+                turn(&msgs, slot, tools, false)?
             }
             r => r?,
         };
+        force_tool = false;
         let Some((id, name, args)) = got else {
             // terminou sem nada visível (vazio, ou um <think> que nunca fechou): pede de novo, uma vez
             let empty = slot.lock().map_or(false, |s| super::clean(&s.raw).trim().is_empty());
             if empty && !nudged {
                 nudged = true;
                 slot.lock().map_err(|_| "A LLM falhou")?.raw.clear();
+                let suffix = if super::model::is_thinking() { " /no_think" } else { "" };
                 if step == 0 {
-                    msgs.push(json!({ "role": "user", "content": format!("Sua resposta veio vazia. Faça o que foi pedido: {question} /no_think") }));
+                    msgs.push(json!({ "role": "user", "content": format!("Sua resposta veio vazia. Faça o que foi pedido: {question}{suffix}") }));
                     continue;
                 }
-                msgs.push(json!({ "role": "user", "content": format!("Responda agora, em texto, com o que você já tem: {question} /no_think") }));
-                turn(&msgs, slot, None)?;
+                msgs.push(json!({ "role": "user", "content": format!("Responda agora, em texto, com o que você já tem: {question}{suffix}") }));
+                turn(&msgs, slot, None, false)?;
             } else if last_bad && !warned && term && !empty {
                 warned = true; // ia dizer "pronto" logo depois de uma falha: uma chance de refazer ou de admitir
                 super::nudge::retry(&mut msgs, slot, super::nudge::FAILED)?;
                 continue;
             } else if let Some(w) = (term && !promised).then(|| slot.lock().ok().and_then(|s| super::nudge::why(&super::clean(&s.raw), acted))).flatten() {
                 promised = true; // "vou abrir..." sem abrir, ou passos para o usuário fazer: uma chance de ele mesmo fazer
+                force_tool = true; // exige chamada real de ferramenta nesta tentativa
                 limit = limit.max(step + 3); // se os passos tinham acabado, ganha mais 3 para fazer
                 super::nudge::retry(&mut msgs, slot, w)?;
                 continue;
@@ -172,7 +178,7 @@ fn browse(name: &str, v: &Value, slot: &Slot) -> String {
 
 /// Uma volta com o modelo: publica o texto e devolve a chamada, se houver
 /// (aí o texto dessa volta, como "vou pesquisar", sai da tela).
-fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call>, String> {
+fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>, force_tool: bool) -> Result<Option<Call>, String> {
     let offered = tools.is_some();
     // as ferramentas também entram no prompt (~6000 letras no modo tarefa)
     let chars: usize = msgs.iter().map(|m| m.to_string().len()).sum::<usize>() + tools.as_ref().map_or(0, |t| t.to_string().len());
@@ -184,12 +190,18 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>) -> Result<Option<Call
     let mut body = json!({
         "messages": msgs,
         "max_tokens": max,
-        "temperature": 0.7,
+        "temperature": if offered { 0.3 } else { 0.7 },
+        "repeat_penalty": 1.08,
         "stream": true,
-        "chat_template_kwargs": { "enable_thinking": false },
     });
+    if super::model::is_thinking() {
+        body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+    }
     if let Some(t) = tools.filter(|t| t.as_array().is_some_and(|a| !a.is_empty())) {
         body["tools"] = t;
+        if force_tool {
+            body["tool_choice"] = json!("required");
+        }
     }
     let start = slot.lock().map_err(|_| "A LLM falhou")?.raw.len();
     let mut events = Events::default();
@@ -324,15 +336,83 @@ impl Events {
     }
 }
 
-/// Uma chamada de ferramenta escrita como texto: `<tool_call>{"name":…,"arguments":{…}}</tool_call>`.
-fn as_text(raw: &str) -> Option<(String, String)> {
-    let body = raw.split_once("<tool_call>")?.1;
-    let body = body.split_once("</tool_call>").map_or(body, |b| b.0);
-    let v: Value = serde_json::from_str(body.trim()).ok()?;
-    let name = v["name"].as_str().filter(|n| !n.is_empty())?.to_string();
-    let args = match &v["arguments"] {
+/// Ferramentas conhecidas (para só interpretar JSON solto quando for uma chamada real).
+const TOOL_NAMES: &[&str] = &[
+    "terminal", "escrever_arquivo", "editar_arquivo", "ler_arquivo", "procurar", "estrutura",
+    "apagar", "iniciar_servidor", "parar_servidor", "abrir_no_navegador", "buscar", "abrir",
+    "mostrar_navegador", "clicar", "digitar",
+];
+
+fn extract_call(v: &Value) -> Option<(String, String)> {
+    let name = v["name"].as_str().filter(|n| TOOL_NAMES.contains(n))?.to_string();
+    let args = v.get("arguments")?;
+    let args_s = match args {
         Value::String(s) => s.clone(),
-        a => a.to_string(),
+        Value::Object(_) => args.to_string(),
+        _ => return None,
     };
-    Some((name, args))
+    Some((name, args_s))
+}
+
+/// Uma chamada de ferramenta escrita como texto:
+/// 1) `<tool_call>{"name":…,"arguments":{…}}</tool_call>`
+/// 2) bloco markdown ` ```json { "name": …, "arguments": {…} } ``` `
+/// 3) JSON puro `{ "name": …, "arguments": {…} }` (comum no Qwen2.5-Coder).
+fn as_text(raw: &str) -> Option<(String, String)> {
+    if let Some((_, after)) = raw.split_once("<tool_call>") {
+        let body = after.split_once("</tool_call>").map_or(after, |b| b.0);
+        if let Ok(v) = serde_json::from_str::<Value>(body.trim()) {
+            if let Some(call) = extract_call(&v) {
+                return Some(call);
+            }
+        }
+    }
+    // Tenta localizar o primeiro objeto JSON completo que seja uma chamada válida de ferramenta.
+    for (i, ch) in raw.char_indices() {
+        if ch != '{' {
+            continue;
+        }
+        let slice = &raw[i..];
+        if !slice.contains("\"name\"") || !slice.contains("\"arguments\"") {
+            break;
+        }
+        let mut de = serde_json::Deserializer::from_str(slice).into_iter::<Value>();
+        if let Some(Ok(v)) = de.next() {
+            if let Some(call) = extract_call(&v) {
+                return Some(call);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::as_text;
+
+    #[test]
+    fn extrai_tool_call_em_xml_ou_json_solto() {
+        let xml = r#"<tool_call>{"name":"escrever_arquivo","arguments":{"caminho":"a.html","conteudo":"<h1>oi</h1>"}}</tool_call>"#;
+        let (n, a) = as_text(xml).unwrap();
+        assert_eq!(n, "escrever_arquivo");
+        assert!(a.contains("a.html"));
+
+        let bare = r#"
+{
+  "name": "escrever_arquivo",
+  "arguments": {
+    "caminho": "/home/arruda/Área de trabalho/perfumes_site/styles.css",
+    "conteudo": "body { margin: 0; }"
+  }
+}"#;
+        let (n, a) = as_text(bare).unwrap();
+        assert_eq!(n, "escrever_arquivo");
+        assert!(a.contains("perfumes_site/styles.css"));
+
+        let fenced = "```json\n{\"name\":\"terminal\",\"arguments\":{\"comando\":\"ls\"}}\n```";
+        assert_eq!(as_text(fenced).unwrap().0, "terminal");
+
+        let fake = r#"{"name":"produto","arguments":{"preco":10}}"#;
+        assert!(as_text(fake).is_none());
+    }
 }

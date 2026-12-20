@@ -1,7 +1,7 @@
 # App Express com frontend estático (pasta public, index.html + app.js com fetch) e API /api no mesmo servidor
 
 Estrutura: `server.js`, `public/index.html`, `public/app.js`, package.json.
-Crie a pasta (`mkdir -p ~/Desktop/mural/public`), depois cada
+Crie a pasta (`mkdir -p "<desktop>/mural/public"`), ou passe o caminho completo direto em `escrever_arquivo`, depois cada
 .js/.html com escrever_arquivo, `npm install express` e rode com
 iniciar_servidor. express.static serve public em `/` (index.html sozinho);
 API em `/api/...`, registrada antes do 404. No front, `fetch('/api/recados')`

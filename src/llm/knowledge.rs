@@ -179,10 +179,12 @@ pub fn consult(question: &str, scope: &super::scope::Scope) -> (String, Vec<Stri
         .filter(|&(i, _)| need > 0 && telling.iter().filter(|t| words[i].contains(**t)).count() >= need)
         .collect();
     let Some(&(_, best)) = ranked.first() else { return (String::new(), Vec::new()) };
+    let desk = super::os::desktop().display().to_string();
     let (mut out, mut sources) = (String::new(), Vec::new());
     for (i, score) in ranked {
         let l = &lessons[i];
-        let piece = format!("--- {} ({})\n{}\n", l.title, l.source, l.text.trim());
+        let body = l.text.trim().replace("<desktop>", &desk).replace("~/Desktop", &desk);
+        let piece = format!("--- {} ({})\n{}\n", l.title, l.source, body);
         if score < best * RELATIVE || out.len() + piece.len() > BUDGET {
             if out.is_empty() && piece.len() > BUDGET {
                 out.push_str(&piece[..floor(&piece, BUDGET)]); // lição enorme: entra o começo

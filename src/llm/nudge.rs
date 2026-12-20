@@ -9,12 +9,12 @@ pub const FAILED: &str = "ATENÇÃO: a sua ÚLTIMA ação FALHOU (veja o resulta
     pasta, ler_arquivo) e tente de novo por outro caminho: editar_arquivo com um trecho_antigo de 1 a 3 linhas \
     copiadas do ler_arquivo; se o build falhou, corrija o erro; se o comando não serve para essa pasta, use o que \
     serve (site estático: abrir_no_navegador com o .html). Só se for impossível para você, diga o que NÃO foi \
-    feito e por quê. /no_think";
+    feito e por quê.";
 
 pub const HANDED: &str = "ATENÇÃO: você passou o trabalho ao USUÁRIO (deu passos, instruções ou código para ele \
     aplicar), mas quem faz é VOCÊ: você tem as ferramentas. Faça agora: veja a pasta (terminal com ls), leia com \
     ler_arquivo, mude com editar_arquivo ou escrever_arquivo, rode com terminal ou iniciar_servidor, abra com \
-    abrir_no_navegador. Depois diga em poucas linhas o que você FEZ. /no_think";
+    abrir_no_navegador. Depois diga em poucas linhas o que você FEZ.";
 
 /// Mandou o usuário fazer ("verifique se...", "abra o...", "inclua o código...") em vez de fazer?
 pub fn handed(text: &str) -> bool {
@@ -64,10 +64,30 @@ pub fn again(name: &str, args: &str, seen: &mut Vec<String>) -> Option<String> {
         leia o arquivo com ler_arquivo e faça a mudança com editar_arquivo (ou escrever_arquivo, se o arquivo for novo).".into())
 }
 
+pub const REFUSED: &str = "ATENÇÃO: você TEM acesso real ao computador do usuário pelas ferramentas escrever_arquivo, \
+    terminal, iniciar_servidor e abrir_no_navegador. NUNCA diga que não pode criar arquivos físicos ou que é apenas \
+    um assistente. Execute AGORA a tarefa chamando escrever_arquivo com o caminho completo (cria as pastas que faltarem) \
+    e, se for site/HTML, abra com abrir_no_navegador.";
+
+/// O modelo negou falsamente ter acesso a arquivos/ferramentas quando elas estão disponíveis?
+pub fn refused(text: &str) -> bool {
+    let t = super::text::normalize(text);
+    const DENY: &[&str] = &[
+        "nao tenho a capacidade", "nao tenho capacidade", "nao tenho acesso", "nao tenho permissao",
+        "arquivos fisicos", "arquivo fisico", "nao consigo criar arquivo", "nao posso criar arquivo",
+        "nao consigo escrever arquivo", "nao posso escrever arquivo", "nao consigo salvar arquivo",
+        "nao posso salvar arquivo", "nao consigo acessar", "nao posso acessar", "nao e possivel criar arquivo",
+        "como assistente", "como uma ia", "sou apenas um modelo", "sou uma ia",
+    ];
+    DENY.iter().any(|w| t.contains(w))
+}
+
 /// O aviso que cabe a uma resposta final, se ela não bate com o que foi feito.
 pub fn why(text: &str, acted: bool) -> Option<&'static str> {
     if promised(text) {
         Some(PROMISED)
+    } else if !acted && refused(text) {
+        Some(REFUSED)
     } else if !acted && handed(text) {
         Some(HANDED)
     } else {
@@ -77,7 +97,7 @@ pub fn why(text: &str, acted: bool) -> Option<&'static str> {
 
 pub const PROMISED: &str = "ATENÇÃO: você disse que IA FAZER algo, mas NÃO chamou nenhuma ferramenta, então nada \
     aconteceu. Chame AGORA a ferramenta que faz isso (ex.: abrir_no_navegador com o caminho do index.html ou a URL; \
-    terminal; escrever_arquivo; iniciar_servidor). Se não for possível, diga ao usuário que NÃO fez. /no_think";
+    terminal; escrever_arquivo; iniciar_servidor). Se não for possível, diga ao usuário que NÃO fez.";
 
 /// Termina prometendo uma ação ("vou abrir...", "abrindo agora") em vez de fazê-la?
 pub fn promised(text: &str) -> bool {
@@ -95,10 +115,22 @@ pub fn promised(text: &str) -> bool {
 }
 
 /// Tira do slot o que o modelo ia dizer, guarda no histórico e pede de novo com o aviso.
+/// Respostas longas (código despejado na tela) são resumidas para não reforçar o erro no modelo.
 pub fn retry(msgs: &mut Vec<Value>, slot: &Slot, warning: &str) -> Result<(), String> {
     let said = std::mem::take(&mut slot.lock().map_err(|_| "A LLM falhou")?.raw);
-    msgs.push(json!({ "role": "assistant", "content": super::clean(&said) }));
-    msgs.push(json!({ "role": "user", "content": warning }));
+    let cleaned = super::clean(&said);
+    let kept = if cleaned.len() > 300 {
+        "[Resposta descartada: você escreveu código/texto em vez de chamar a ferramenta.]".to_string()
+    } else {
+        cleaned
+    };
+    let msg = if super::model::is_thinking() {
+        format!("{warning} /no_think")
+    } else {
+        warning.to_string()
+    };
+    msgs.push(json!({ "role": "assistant", "content": kept }));
+    msgs.push(json!({ "role": "user", "content": msg }));
     Ok(())
 }
 
@@ -121,6 +153,14 @@ mod tests {
             A. Inclua o CSS adicionando os seguintes códigos no arquivo index.html:";
         assert_eq!(super::why(t, false), Some(super::HANDED));
         assert_eq!(super::why("Pronto: mudei o tema para escuro e abri a página.", true), None);
+        assert_eq!(
+            super::why("Como assistente, não tenho a capacidade de criar arquivos físicos no seu computador. No entanto, posso te ajudar a escrever o código HTML e CSS para uma loja de perfumes.", false),
+            Some(super::REFUSED)
+        );
+        assert_eq!(
+            super::why("Pronto: criei o index.html. Não tenho acesso ao seu servidor remoto.", true),
+            None
+        );
         let css = "Aqui está:\n```css\n.card {\n  padding: 1rem;\n  color: #fff;\n}\n.a {\n  margin: 0;\n}\n```";
         assert_eq!(super::why(css, false), Some(super::HANDED));
         assert!(super::acted("terminal", "COMANDO: cd x && npm install\nPASTA: /\nCÓDIGO DE SAÍDA: 0\n"));

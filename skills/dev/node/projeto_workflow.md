@@ -1,9 +1,8 @@
 # Criar projeto Node.js / Express do zero com as ferramentas: pasta, npm install, código, rodar e testar
 
-1. Pasta: terminal `mkdir -p ~/Desktop/app/src` (escrever_arquivo NÃO cria
-   pasta: nunca passe o caminho da pasta, nem grave comandos de shell nele).
-2. Dependências: terminal `cd ~/Desktop/app && npm init -y && npm install
-   express`. TODO comando do projeto começa com `cd ~/Desktop/app &&` (o
+1. Pasta e arquivos: use sempre o caminho exato do desktop informado nas instruções (entre aspas duplas no terminal quando tiver espaço ou acento, ex.: `mkdir -p "<desktop>/app/src"`). `escrever_arquivo` já cria as pastas que faltarem ao receber o caminho completo do arquivo (não passe só o caminho da pasta, nem grave comandos de shell nele).
+2. Dependências: terminal `cd "<desktop>/app" && npm init -y && npm install
+   express`. TODO comando do projeto começa com `cd "<desktop>/app" &&` (o
    terminal não abre na pasta do projeto: sem cd o npm instala no lugar
    errado). Pacotes SEM versão (versão inventada dá ETARGET). Leia a saída: se
    deu "npm ERR", corrija e rode de novo.
@@ -34,7 +33,7 @@ repita o mesmo comando sem mudar nada.
 1. Leia o package.json (scripts start/dev, dependências) e procure as rotas de
    verdade (procurar "router." / "app.get" e ler_arquivo do server): não
    chute caminhos como /api/... — use os prefixos do app.use do projeto.
-2. Sem node_modules: terminal `cd ~/Desktop/projeto && npm install`.
+2. Sem node_modules: terminal `cd "<desktop>/projeto" && npm install`.
 3. Suba com iniciar_servidor (`npm start`), nunca pelo terminal.
 4. "Me mostre funcionando" = VOCÊ testa: com o servidor rodando, terminal
    `curl -s localhost:3000/produtos` e `curl -s -X POST localhost:3000/produtos

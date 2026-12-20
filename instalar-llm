@@ -2,22 +2,51 @@
 # Instala a LLM local do Polígono no Linux: o llama.cpp (servidor do modelo)
 # compilado para a sua placa de vídeo e o modelo Qwen3-8B (≈ 5 GB).
 #
-#   ./instalar-llm            faz tudo o que falta, perguntando antes de instalar pacotes
+#   ./instalar-llm            faz tudo o que falta (Qwen3-8B, generalista), perguntando antes de instalar pacotes
+#   ./instalar-llm --coder    instala o modelo focado em programação (Qwen2.5-Coder-7B-Instruct, ≈ 4,7 GB)
 #   ./instalar-llm --cpu      compila sem a placa de vídeo (mais lento, mas roda em qualquer máquina)
 #
 # Pode rodar de novo à vontade: o que já está pronto é pulado, e um download
-# interrompido continua de onde parou. Depois é só ./poligono.
+# interrompido continua de onde parou. Depois é só ./poligono (ou O_POLIGONO_MODELO=coder ./poligono).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-MODEL_URL=https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf
-MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
-MODEL_SHA=d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785
-MODEL_SIZE=5027783488
+MODELO=${O_POLIGONO_MODELO:-qwen3}
+CPU=0
+for arg in "$@"; do
+  case "$arg" in
+    --cpu) CPU=1 ;;
+    --coder) MODELO=coder ;;
+    --qwen3|--geral) MODELO=qwen3 ;;
+    *) echo "Opção desconhecida: $arg (use --coder, --qwen3 ou --cpu)"; exit 1 ;;
+  esac
+done
+
+case "$MODELO" in
+  coder)
+    MODEL_NAME="Qwen2.5-Coder-7B-Instruct"
+    MODEL_GB="4,7 GB"
+    MODEL_URL=https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/qwen2.5-coder-7b-instruct-q4_k_m.gguf
+    MODEL=llm/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf
+    MODEL_SHA=509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c
+    MODEL_SIZE=4683073536
+    ;;
+  qwen3|geral)
+    MODEL_NAME="Qwen3-8B"
+    MODEL_GB="5 GB"
+    MODEL_URL=https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf
+    MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
+    MODEL_SHA=d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785
+    MODEL_SIZE=5027783488
+    ;;
+  *)
+    echo "Modelo desconhecido: $MODELO (use O_POLIGONO_MODELO=qwen3 ou O_POLIGONO_MODELO=coder)"
+    exit 1
+    ;;
+esac
+
 LLAMA=llm/llama.cpp
 SERVER=$LLAMA/build/bin/llama-server
-CPU=0
-[[ ${1:-} == --cpu ]] && CPU=1
 
 etapa() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 ok() { printf '   \033[32m✓\033[0m %s\n' "$*"; }
@@ -130,7 +159,7 @@ else
 fi
 
 # --- 4. o modelo -----------------------------------------------------------
-etapa "4/5 O modelo Qwen3-8B (≈ 5 GB, do Hugging Face)"
+etapa "4/5 O modelo $MODEL_NAME (≈ $MODEL_GB, do Hugging Face)"
 mkdir -p llm/models
 if [[ -f $MODEL && $(stat -c %s "$MODEL") == "$MODEL_SIZE" ]]; then
   ok "já baixado: $MODEL"
@@ -172,5 +201,9 @@ if [[ -n ${O_POLIGONO_DE_DENTRO:-} ]]; then
   printf '\033[1;36m◆ Polígono:\033[0m Pronto, agora eu consigo pensar! Abrindo...\n'
   sleep 1
 else
-  echo "Pronto. Rode ./poligono e pergunte alguma coisa (Enter abre a pergunta)."
+  if [[ $MODELO == coder ]]; then
+    echo "Pronto. Rode  O_POLIGONO_MODELO=coder ./poligono  e pergunte alguma coisa (Enter abre a pergunta)."
+  else
+    echo "Pronto. Rode ./poligono e pergunte alguma coisa (Enter abre a pergunta)."
+  fi
 fi

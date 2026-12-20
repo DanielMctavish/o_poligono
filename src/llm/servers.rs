@@ -30,6 +30,8 @@ struct Server {
 static RUNNING: Mutex<Vec<Server>> = Mutex::new(Vec::new());
 
 pub fn tools() -> Vec<Value> {
+    let desk = super::os::desktop();
+    let desk_s = desk.display();
     vec![
         json!({ "type": "function", "function": {
             "name": "iniciar_servidor",
@@ -39,12 +41,12 @@ pub fn tools() -> Vec<Value> {
             "parameters": { "type": "object", "required": ["comando"],
                 "properties": {
                     "comando": { "type": "string", "description": "ex.: npm run dev" },
-                    "pasta": { "type": "string", "description": "pasta do projeto (opcional), ex.: ~/Desktop/meu-app" } } } } }),
+                    "pasta": { "type": "string", "description": format!("pasta do projeto (opcional), ex.: {desk_s}/meu-app") } } } } }),
         json!({ "type": "function", "function": {
             "name": "abrir_no_navegador",
-            "description": "Abre no navegador do próprio usuário, para ele ver e testar: um site estático (só \
-                HTML/CSS/JS, sem package.json) pelo caminho do arquivo (ex.: ~/Desktop/site/index.html, sem servidor), \
-                ou o endereço de um app que iniciar_servidor confirmou estar RODANDO (ex.: http://localhost:5173).",
+            "description": format!("Abre no navegador do próprio usuário, para ele ver e testar: um site estático (só \
+                HTML/CSS/JS, sem package.json) pelo caminho do arquivo (ex.: {desk_s}/site/index.html, sem servidor), \
+                ou o endereço de um app que iniciar_servidor confirmou estar RODANDO (ex.: http://localhost:5173)."),
             "parameters": { "type": "object", "required": ["url"],
                 "properties": { "url": { "type": "string", "description": "caminho do .html, ou http://..." } } } } }),
         json!({ "type": "function", "function": {

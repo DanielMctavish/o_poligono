@@ -8,9 +8,10 @@
 # o instalador oficial) e, no Linux, o compilador C que ele usa. Compila
 # sozinho sempre que o código mudar. Se a LLM local estiver instalada (llm/ ou
 # um llama-server no PATH), sobe o servidor do modelo e o desliga ao sair.
-#   O_POLIGONO_NGL=0 ./poligono 8     # roda o modelo na CPU/RAM em vez da placa
-#   O_POLIGONO_CTX=8192 ./poligono    # memória menor (escreve ~70 linhas por vez; padrão 24576)
-# No Linux, a LLM se instala com  ./instalar-llm  (llama.cpp + o modelo).
+#   O_POLIGONO_MODELO=coder ./poligono # usa o Qwen2.5-Coder-7B-Instruct (focado em código, ≈ 4,7 GB)
+#   O_POLIGONO_NGL=0 ./poligono 8      # roda o modelo na CPU/RAM em vez da placa
+#   O_POLIGONO_CTX=8192 ./poligono     # memória menor (escreve ~70 linhas por vez; padrão 24576)
+# No Linux, a LLM se instala com  ./instalar-llm  (ou  ./instalar-llm --coder).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -100,7 +101,23 @@ if [[ $(uname) == Linux && -z ${O_POLIGONO_GFX:-} && " $* " == *" 8 "* && -t 0 &
 fi
 
 # --- a LLM local -----------------------------------------------------------
-MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
+MODELO=${O_POLIGONO_MODELO:-qwen3}
+case "$MODELO" in
+  coder)
+    MODEL=llm/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf
+    MODEL_LABEL="Qwen2.5-Coder-7B-Instruct, uns 4,7 GB"
+    INSTALAR_FLAG="--coder"
+    ;;
+  qwen3|geral)
+    MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
+    MODEL_LABEL="Qwen3-8B, uns 5 GB"
+    INSTALAR_FLAG=""
+    ;;
+  *)
+    fala "Não conheço o modelo '$MODELO'. Use O_POLIGONO_MODELO=qwen3 ou O_POLIGONO_MODELO=coder."
+    exit 1
+    ;;
+esac
 SERVER=llm/llama.cpp/build/bin/llama-server           # macOS: Metal; Linux: o build de lá
 if [[ $(uname) == Darwin ]]; then
   VK_SERVER=llm/llama.cpp/build-vulkan/bin/llama-server # Vulkan (MoltenVK)
@@ -115,6 +132,9 @@ if [[ $(uname) == Darwin ]]; then
   fi
 elif [[ ! -x $SERVER ]] && command -v llama-server >/dev/null 2>&1; then
   SERVER=$(command -v llama-server) # Linux: o llama.cpp instalado no sistema (Vulkan ou ROCm, nativos)
+elif [[ -x $SERVER ]]; then
+  # encontra as .so ao lado do binário mesmo se a pasta do projeto mudar de lugar (RUNPATH do build)
+  SERVER_LD_PATH="$PWD/$(dirname "$SERVER")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/null; then
   # quanto do modelo vai para a placa: O_POLIGONO_NGL, ou o que o ./instalar-llm mediu (llm/ngl)
@@ -125,13 +145,14 @@ if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/n
   CTX=${O_POLIGONO_CTX:-$(cat llm/ctx 2>/dev/null || echo 24576)}
   KV=()
   if (( CTX > 8192 )); then
-    help=$("$SERVER" --help 2>&1 || true)
+    help=$( ([[ -n ${SERVER_LD_PATH:-} ]] && export LD_LIBRARY_PATH="$SERVER_LD_PATH"; "$SERVER" --help) 2>&1 || true)
     if grep -q 'flash-attn.*on|off|auto' <<<"$help"; then KV=(-fa on -ctk q8_0 -ctv q8_0)
     elif grep -q -- '--flash-attn' <<<"$help"; then KV=(-fa -ctk q8_0 -ctv q8_0)
     else CTX=16384 # sem flash attention o cache não comprime: um meio-termo
     fi
   fi
   (
+    [[ -n ${SERVER_LD_PATH:-} ]] && export LD_LIBRARY_PATH="$SERVER_LD_PATH"
     # (o ${KV[@]+...} é para o bash 3.2 do macOS, que acha um array vazio "não definido")
     "$SERVER" -m "$MODEL" --port 8080 -c "$CTX" ${KV[@]+"${KV[@]}"} -np 1 -ngl "$NGL" --jinja >llm/server.log 2>&1 ||
       if (( CTX > 8192 )) && ! grep -q "model loaded" llm/server.log; then # caiu ao carregar, não ao sair
@@ -140,16 +161,27 @@ if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/n
       fi
   ) &
   SRV=$!
-  # ao sair: primeiro o vigia (para não subir o reserva), depois o servidor
-  trap 'kids=$(pgrep -P $SRV 2>/dev/null || true); kill $SRV 2>/dev/null; kill $kids 2>/dev/null' EXIT
+  echo "$SRV" >llm/server.pid
+  echo "$MODELO" >llm/model
+  # ao sair: primeiro o vigia (para não subir o reserva), depois o servidor (inclusive se foi trocado em execução)
+  trap '
+    kids=$(pgrep -P $SRV 2>/dev/null || true); kill $SRV 2>/dev/null; kill $kids 2>/dev/null
+    if [[ -f llm/server.pid ]]; then
+      p=$(cat llm/server.pid 2>/dev/null || true)
+      if [[ -n $p && $p != $SRV ]]; then
+        pkids=$(pgrep -P "$p" 2>/dev/null || true); kill "$p" 2>/dev/null; kill $pkids 2>/dev/null
+      fi
+      rm -f llm/server.pid
+    fi
+  ' EXIT
 elif [[ ! -f $MODEL ]]; then
   oi
-  fala "Pra conversar eu preciso do meu cérebro: a LLM (o modelo Qwen3-8B, uns 5 GB) e o programa que roda ela."
+  fala "Pra conversar eu preciso do meu cérebro: a LLM (o modelo $MODEL_LABEL) e o programa que roda ela."
   if [[ $(uname) == Linux ]] && pergunta "Vamos baixar e instalar agora? (leva de 10 a 30 minutos, depende da internet)"; then
-    O_POLIGONO_DE_DENTRO=1 ./instalar-llm && exec ./poligono "$@" # instalou: recomeça, já com a LLM
-    fala "A instalação não terminou. O cubo abre mesmo assim; quando quiser, rode ./instalar-llm."
+    O_POLIGONO_DE_DENTRO=1 ./instalar-llm ${INSTALAR_FLAG:+$INSTALAR_FLAG} && exec ./poligono "$@" # instalou: recomeça, já com a LLM
+    fala "A instalação não terminou. O cubo abre mesmo assim; quando quiser, rode ./instalar-llm${INSTALAR_FLAG:+ $INSTALAR_FLAG}."
   elif [[ $(uname) == Linux ]]; then
-    fala "Combinado. O cubo abre, mas sem a LLM eu não respondo perguntas. Quando quiser:  ./instalar-llm"
+    fala "Combinado. O cubo abre, mas sem a LLM eu não respondo perguntas. Quando quiser:  ./instalar-llm${INSTALAR_FLAG:+ $INSTALAR_FLAG}"
   else
     fala "Ela não está em $MODEL. O cubo abre, mas sem ela eu não respondo perguntas."
   fi

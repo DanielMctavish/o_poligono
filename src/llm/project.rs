@@ -29,33 +29,35 @@ const SKIP_DIRS: &[&str] = &[
 ];
 
 pub fn tools() -> Vec<Value> {
-    let path = |d: &str| json!({ "type": "string", "description": d });
+    let desk = super::os::desktop();
+    let desk_s = desk.display();
+    let path = |d: String| json!({ "type": "string", "description": d });
     vec![
         json!({ "type": "function", "function": {
             "name": "estrutura",
             "description": "Mostra a árvore de pastas e arquivos de um projeto (sem node_modules, dist, .git). Comece por aqui num projeto que você não conhece.",
             "parameters": { "type": "object", "required": ["pasta"], "properties": {
-                "pasta": path("ex.: ~/Desktop/meu-projeto ou src/app"),
+                "pasta": path(format!("ex.: {desk_s}/meu-projeto ou src/app")),
                 "profundidade": { "type": "integer", "description": "níveis de pastas, 1 a 4 (padrão 3)" } } } } }),
         json!({ "type": "function", "function": {
             "name": "procurar",
             "description": "Procura um texto (sem diferenciar maiúsculas) em todos os arquivos de uma pasta e nos nomes deles; devolve arquivo:linha: trecho. Use para achar onde algo está (ex.: login, colaborador, #1e3a8a, LoginComponent).",
             "parameters": { "type": "object", "required": ["texto", "pasta"], "properties": {
                 "texto": { "type": "string" },
-                "pasta": path("onde procurar, ex.: ~/Desktop/meu-projeto/src"),
+                "pasta": path(format!("onde procurar, ex.: {desk_s}/meu-projeto/src")),
                 "extensoes": { "type": "string", "description": "opcional, ex.: css,scss,tsx" } } } } }),
         json!({ "type": "function", "function": {
             "name": "ler_arquivo",
             "description": format!("Lê um arquivo com as linhas numeradas, até {} linhas por vez (use de/ate para outras partes). Os números NÃO fazem parte do arquivo.", read_lines()),
             "parameters": { "type": "object", "required": ["caminho"], "properties": {
-                "caminho": path("ex.: ~/Desktop/meu-projeto/src/login.css"),
+                "caminho": path(format!("ex.: {desk_s}/meu-projeto/src/login.css")),
                 "de": { "type": "integer", "description": "primeira linha (padrão 1)" },
                 "ate": { "type": "integer", "description": "última linha" } } } } }),
         json!({ "type": "function", "function": {
             "name": "editar_arquivo",
             "description": "Muda um arquivo existente trocando um trecho exato por outro; o resto do arquivo fica intacto. trecho_antigo deve ser copiado do ler_arquivo (sem os números de linha) e aparecer uma só vez: inclua linhas vizinhas se precisar. Para criar arquivos novos, use escrever_arquivo.",
             "parameters": { "type": "object", "required": ["caminho", "trecho_antigo", "trecho_novo"], "properties": {
-                "caminho": path("o arquivo"),
+                "caminho": path("o arquivo".to_string()),
                 "trecho_antigo": { "type": "string", "description": "o texto atual, exato" },
                 "trecho_novo": { "type": "string", "description": "o texto que entra no lugar" } } } } }),
     ]

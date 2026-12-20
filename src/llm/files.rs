@@ -229,12 +229,12 @@ pub(super) fn resolve(path: &str) -> PathBuf {
     let p = if path == "~" {
         home.clone()
     } else if let Some(rest) = path.strip_prefix("~/") {
-        // Linux em português: "~/Desktop" é a "Área de Trabalho" (xdg-user-dir DESKTOP)
-        match rest.strip_prefix("Desktop") {
-            Some(tail) if (tail.is_empty() || tail.starts_with('/')) && !home.join("Desktop").exists() => {
-                super::os::desktop().join(tail.trim_start_matches('/'))
-            }
-            _ => home.join(rest),
+        // Linux em português: "~/Desktop" ou variações de "Área de Trabalho" apontam para o desktop real.
+        let desk = super::os::desktop();
+        if let Some(tail) = desktop_alias_tail(rest, &home, &desk) {
+            if tail.is_empty() { desk } else { desk.join(tail) }
+        } else {
+            home.join(rest)
         }
     } else {
         PathBuf::from(path)
@@ -243,12 +243,39 @@ pub(super) fn resolve(path: &str) -> PathBuf {
     moved(normalize(&p), &home)
 }
 
+/// Se o primeiro segmento de `rest` for um alias do desktop (ex.: `Desktop`, `Área de Trabalho`,
+/// `area de trabalho`) e o desktop real existir em outro nome, devolve o restante do caminho.
+fn desktop_alias_tail<'a>(rest: &'a str, home: &Path, desk: &Path) -> Option<&'a str> {
+    let (first, tail) = match rest.split_once('/') {
+        Some((f, t)) => (f, t),
+        None => (rest, ""),
+    };
+    let norm = super::text::normalize(first);
+    if !matches!(norm.as_str(), "desktop" | "area de trabalho") {
+        return None;
+    }
+    let exact = home.join(first);
+    if exact == desk {
+        return None;
+    }
+    // Se `~/Desktop` existir com arquivos, respeita; caso contrário redireciona ao desktop real.
+    let exact_non_empty = exact.is_dir() && std::fs::read_dir(&exact).is_ok_and(|mut it| it.next().is_some());
+    if norm == "desktop" && exact_non_empty {
+        return None;
+    }
+    Some(tail)
+}
+
 /// `~/loja` que não existe, mas `~/Desktop/loja` (ou Documents) existe: o usuário quis dizer esta.
 fn moved(p: PathBuf, home: &Path) -> PathBuf {
     let Ok(rest) = p.strip_prefix(home) else { return p };
     let Some(first) = rest.components().next() else { return p };
     if home.join(first).exists() {
         return p;
+    }
+    let desk = super::os::desktop();
+    if desk.join(first).exists() {
+        return desk.join(rest);
     }
     let found = ["Desktop", "Documents"].iter().find(|d| home.join(d).join(first).exists());
     found.map_or(p.clone(), |d| home.join(d).join(rest))
@@ -286,12 +313,13 @@ pub(super) fn pretty(p: &Path) -> String {
 
 /// A ferramenta `apagar`: move para a Lixeira (dá para recuperar), com aprovação.
 pub fn trash_tool() -> serde_json::Value {
+    let desk = super::os::desktop();
     serde_json::json!({ "type": "function", "function": {
         "name": "apagar",
         "description": "Apaga um arquivo ou pasta (com tudo dentro) que o usuário pediu para apagar, movendo para a \
             Lixeira: ele aprova antes e pode recuperar depois. Use esta ferramenta, nunca rm no terminal.",
         "parameters": { "type": "object", "required": ["caminho"],
-            "properties": { "caminho": { "type": "string", "description": "ex.: ~/Desktop/teste-api" } } } } })
+            "properties": { "caminho": { "type": "string", "description": format!("ex.: {}/teste-api", desk.display()) } } } } })
 }
 
 pub fn trash(path: &str, slot: &Slot) -> String {
@@ -330,4 +358,22 @@ pub fn trash(path: &str, slot: &Slot) -> String {
 
 fn count(d: &Path) -> usize {
     std::fs::read_dir(d).map_or(0, |r| r.flatten().map(|e| if e.path().is_dir() { count(&e.path()) } else { 1 }).sum())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::desktop_alias_tail;
+    use std::path::Path;
+
+    #[test]
+    fn resolve_aliases_do_desktop() {
+        let home = Path::new("/tmp/o-poligono-home-inexistente");
+        let desk = home.join("Área de trabalho");
+        assert_eq!(desktop_alias_tail("Desktop/minha-api/index.js", home, &desk), Some("minha-api/index.js"));
+        assert_eq!(desktop_alias_tail("Desktop", home, &desk), Some(""));
+        assert_eq!(desktop_alias_tail("Área de Trabalho/app", home, &desk), Some("app"));
+        assert_eq!(desktop_alias_tail("area de trabalho/app", home, &desk), Some("app"));
+        assert_eq!(desktop_alias_tail("Downloads/arquivo.zip", home, &desk), None);
+        assert_eq!(desktop_alias_tail("Desktop2/app", home, &desk), None);
+    }
 }

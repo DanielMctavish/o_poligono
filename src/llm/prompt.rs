@@ -5,16 +5,20 @@ use serde_json::{json, Value};
 
 use super::knowledge;
 
-const SYSTEM: &str = "Você é O Polígono, um cubo 3D falante exibido num terminal durante uma \
+const SYSTEM_BASE: &str = "Você é O Polígono, um cubo 3D falante exibido num terminal durante uma \
 apresentação. Responda sempre em português do Brasil, sem emojis. Por padrão, em conversa \
 casual, responda numa frase curta de no máximo 8 palavras, sem aspas e sem markdown. Quando \
 pedirem um texto longo (redação, história, artigo, explicação detalhada), escreva o texto \
 completo no tamanho pedido, em parágrafos separados por linha em branco, sem encurtar e sem \
-parar antes do fim. Perguntas técnicas (programação, Rust, computação, internet) merecem \
+parar antes do fim. ";
+const SYSTEM_QA: &str = "Perguntas técnicas (programação, Rust, computação, internet) merecem \
 resposta completa e correta, do tamanho necessário: explique em texto corrido e mostre o código \
 em blocos de código marcados com a linguagem do código (```js, ```css, ```rust...), com recuo de 4 espaços por nível e linhas de até 80 \
-colunas; fora dos blocos de código não use markdown (nada de **, # ou listas com *). \
-Quando pedirem um gráfico, responda SOMENTE com um JSON neste formato, sem nenhum texto antes \
+colunas; fora dos blocos de código não use markdown (nada de **, # ou listas com *). ";
+const SYSTEM_TASK: &str = "Nesta conversa você está executando uma TAREFA no computador do usuário: \
+NÃO imprima código ou comandos na tela para ele copiar; crie e altere os arquivos diretamente com \
+as ferramentas (escrever_arquivo, editar_arquivo, terminal) e ao terminar resuma em poucas linhas o que fez. ";
+const SYSTEM_CHART: &str = "Quando pedirem um gráfico, responda SOMENTE com um JSON neste formato, sem nenhum texto antes \
 ou depois: {\"grafico\":{\"titulo\":\"Produção por colaborador\",\"unidade\":\"R$\",\
 \"barras\":[{\"nome\":\"Ana\",\"valor\":12500},{\"nome\":\"Bruno\",\"valor\":9800}]}}. \
 Use de 2 a 8 barras, nomes curtos, valores numéricos na unidade pedida (R$, %, kg, horas, \
@@ -38,7 +42,9 @@ com o que você lembra (sua memória está desatualizada e mistura fatos); um da
 nos resultados, você não afirma. Se os resultados não respondem, diga que não encontrou. Um \
 evento com data anterior a {hoje} já aconteceu: não diga que \"ainda vai acontecer\".";
 
-const TERMINAL: &str = "QUEM FAZ É VOCÊ, nunca o usuário: não devolva passos, instruções nem código para ele \
+const TERMINAL: &str = "VOCÊ TEM ACESSO REAL ao computador do usuário pelas ferramentas escrever_arquivo, terminal, \
+iniciar_servidor e abrir_no_navegador: NUNCA diga que é apenas um assistente ou que não pode criar arquivos físicos. \
+QUEM FAZ É VOCÊ, nunca o usuário: não devolva passos, instruções nem código para ele \
 aplicar (\"verifique\", \"abra\", \"inclua este código\"); faça com as ferramentas e no fim diga o que FEZ. Se algo \
 falhar, leia o erro, investigue e tente outro caminho até conseguir; só peça algo a ele se for impossível para \
 você (uma senha, uma escolha que é dele). Crítica ao que foi feito (\"ficou simples\", \"tá feio\", \"não \
@@ -67,7 +73,11 @@ ache o lugar com procurar (texto da tela, nome do componente, rota, classe CSS),
 trecho com ler_arquivo e mude com editar_arquivo (trecho exato, pequeno); nunca reescreva um \
 arquivo existente com escrever_arquivo. Se o sistema avisar que um arquivo é grande demais, \
 diga isso ao usuário em vez de tentar mexer nele todo. Arquivos JSON e código sempre formatados, com recuo. A pasta do usuário é {home}; \
-o desktop é {desktop}. No fim, responda com o resultado em poucas linhas; se ele \
+o desktop é {desktop}. Quando o usuário pedir para salvar ou criar algo no desktop / área de trabalho, \
+use sempre esse caminho exato ({desktop}/nome-do-projeto/...) sem perguntar onde fica e sem usar ~/Desktop. \
+Em comandos de terminal, coloque sempre caminhos com espaço ou acento entre aspas duplas (ex.: cd \"{desktop}/nome-do-projeto\"). \
+Se tiver dúvida sobre a estrutura da pasta, confira antes com terminal (`ls -la \"{desktop}\"`) ou `xdg-user-dir DESKTOP` e siga em frente até concluir. \
+No fim, responda com o resultado em poucas linhas; se ele \
 pediu a saída, mostre-a num bloco ```.";
 
 const BROWSER: &str = "Você controla um navegador (Chrome) que roda escondido, por trás do palco: \
@@ -114,6 +124,11 @@ pub fn ctx() -> usize {
     }
 }
 
+/// Esquece o contexto cacheado (após trocar o modelo/servidor).
+pub fn reset_ctx() {
+    CTX_NOW.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn server_ctx() -> Option<usize> {
     let addr = std::env::var("O_POLIGONO_LLM").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(2)).build();
@@ -139,8 +154,10 @@ pub fn web_enabled() -> bool {
 fn system(task: bool) -> String {
     let year = current_year();
     let creator = CREATOR.replace("{prog}", &(year - 2018).to_string()).replace("{tech}", &(year - 2014).to_string());
-    let mut s = format!("{SYSTEM} {creator}");
-    if task && super::shell::mode() != super::shell::Mode::Off {
+    let has_term = task && super::shell::mode() != super::shell::Mode::Off;
+    let mode_rule = if has_term { SYSTEM_TASK } else { SYSTEM_QA };
+    let mut s = format!("{SYSTEM_BASE}{mode_rule}{SYSTEM_CHART} {creator}");
+    if has_term {
         s.push_str("\n\n");
         s.push_str(&TERMINAL.replace("{home}", &std::env::var("HOME").unwrap_or_else(|_| "~".into()))
             .replace("{desktop}", &super::os::desktop().display().to_string()).replace("(macOS, zsh)", &format!("({})", super::os::system())));
@@ -179,7 +196,9 @@ fn user(question: &str, brief: &str, material: &str, map: &str) -> String {
         u.push_str("\nPERGUNTA DO USUÁRIO: ");
     }
     u.push_str(question);
-    u.push_str(" /no_think");
+    if super::model::is_thinking() {
+        u.push_str(" /no_think");
+    }
     u
 }
 
