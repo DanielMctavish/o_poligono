@@ -82,12 +82,19 @@ pub fn tools() -> Vec<Value> {
                 "corpo": { "type": "object", "description": "o JSON do corpo (POST, PUT, PATCH); omita no GET e no DELETE" } } } } })]
 }
 
-/// Atende `requests_http`; `None` se `name` não é ela.
-pub fn call(name: &str, v: &Value, slot: &Slot) -> Option<String> {
-    (name == "requests_http").then(|| request(v, slot))
+/// A pergunta cita uma das APIs cadastradas (ex.: "angelcor")?
+pub fn mentioned(question: &str) -> bool {
+    let q = super::text::normalize(question);
+    apis().iter().any(|a| q.contains(&a.name))
 }
 
-fn request(v: &Value, slot: &Slot) -> String {
+/// Atende `requests_http`. `known`: o que o usuário disse na conversa e o que as consultas
+/// devolveram; um valor do corpo que não está ali foi inventado, e nada é enviado.
+pub fn call(v: &Value, slot: &Slot, known: &str) -> String {
+    request(v, slot, known)
+}
+
+fn request(v: &Value, slot: &Slot, known: &str) -> String {
     let arg = |k: &str| v[k].as_str().unwrap_or("").trim().to_string();
     let (api_name, method, path) = (arg("api").to_lowercase(), arg("metodo").to_uppercase(), arg("caminho"));
     let all = apis();
@@ -113,6 +120,15 @@ fn request(v: &Value, slot: &Slot) -> String {
     };
     if let Some(why) = body.as_ref().and_then(over_limits) {
         return format!("NÃO ENVIADO (nada saiu daqui): {why}. Corrija os valores antes de tentar de novo.");
+    }
+    if method != "GET" {
+        let made_up = body.as_ref().map(|b| ungrounded(b, known)).unwrap_or_default();
+        if !made_up.is_empty() {
+            note(slot, format!("barrado: valores que o usuário não deu ({})", made_up.join(", ")));
+            return format!("NÃO ENVIADO (nada saiu daqui): estes valores não foram ditos pelo usuário nem vieram de uma \
+                consulta: {}. NÃO invente dados. Diga ao usuário que ainda NÃO enviou nada e pergunte só o que falta \
+                (ou deixe de fora os campos opcionais).", made_up.join("; "));
+        }
     }
     let preview = body.as_ref().map(|b| {
         let s = b.to_string();
@@ -180,6 +196,66 @@ fn report(r: ureq::Response) -> String {
     out
 }
 
+/// Os valores do corpo (folhas do JSON) que não aparecem em `known`. Números valem em
+/// qualquer grafia (350,50 · 350.5 · 25 mil · 25.000); textos, se todas as palavras deles
+/// foram ditas (assim "104 | CAIXA" casa com "caixa 104").
+fn ungrounded(body: &Value, known: &str) -> Vec<String> {
+    let text = super::text::normalize(known);
+    let words: std::collections::HashSet<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let nums = numbers(&text);
+    let mut out = Vec::new();
+    leaves(body, "", &mut |key, v| {
+        let ok = match v {
+            Value::Number(n) => n.as_f64().is_some_and(|x| x == 0.0 || nums.iter().any(|k| (k - x).abs() <= 1e-6 * x.abs().max(1.0))),
+            Value::String(s) => {
+                let s = super::text::normalize(s);
+                let ws: Vec<&str> = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+                ws.is_empty() || ws.iter().all(|w| words.contains(w) || numbers(w).iter().any(|x| nums.contains(x)))
+            }
+            _ => true, // true/false e null não são dados do usuário
+        };
+        if !ok {
+            out.push(format!("{key}={v}"));
+        }
+    });
+    out
+}
+
+/// Visita as folhas do JSON com o caminho (ex.: status.observations).
+fn leaves(v: &Value, path: &str, f: &mut impl FnMut(&str, &Value)) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m {
+                leaves(x, &if path.is_empty() { k.clone() } else { format!("{path}.{k}") }, f);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| leaves(x, path, f)),
+        x => f(path, x),
+    }
+}
+
+/// Os números de um texto, em todas as leituras possíveis: 1.234,5 (Brasil), 1,234.5,
+/// 350,50 e "25 mil".
+fn numbers(text: &str) -> Vec<f64> {
+    let mut out = Vec::new();
+    let toks: Vec<&str> = text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',' || c.is_alphabetic())).filter(|t| !t.is_empty()).collect();
+    for (i, t) in toks.iter().enumerate() {
+        let t = t.trim_matches(|c: char| c == '.' || c == ',');
+        if !t.starts_with(|c: char| c.is_ascii_digit()) || !t.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') {
+            continue;
+        }
+        let k = if toks.get(i + 1).is_some_and(|n| n.trim_matches(|c: char| c == '.' || c == ',') == "mil") { 1000.0 } else { 1.0 };
+        let br = t.replace('.', "").replace(',', ".");
+        let us = t.replace(',', "");
+        for s in [br, us] {
+            if let Ok(x) = s.parse::<f64>() {
+                out.push(x * k);
+            }
+        }
+    }
+    out
+}
+
 /// Os limites financeiros da AngelCor (shared/financialLimits.ts), conferidos antes de enviar:
 /// cada tentativa fora deles conta, e mais de 6 banem o colaborador.
 fn over_limits(body: &Value) -> Option<String> {
@@ -200,6 +276,21 @@ fn over_limits(body: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    #[test]
+    fn so_envia_o_que_o_usuario_disse() {
+        let q = "cria um contrato na angelcor: banco 104 | CAIXA, parcela 350,50, 84 parcelas, taxa 1,8, valor final 25 mil, \
+            status PENDÊNCIA com a observação 'teste do polígono'";
+        let ok = json!({ "status": { "status": "PENDÊNCIA", "observations": "teste do polígono" }, "bank": "104 | CAIXA",
+            "installment_value": 350.5, "installment_count": 84, "estimated_rate": 1.8, "final_value": 25000 });
+        assert!(super::ungrounded(&ok, q).is_empty(), "{:?}", super::ungrounded(&ok, q));
+        let made_up = json!({ "status": { "status": "PENDING", "observations": "Contrato criado via API" }, "bank": "104 | CAIXA",
+            "installment_value": 500, "installment_count": 12 });
+        let bad = super::ungrounded(&made_up, "cria um contrato na angelcor para o banco 104 | CAIXA");
+        assert_eq!(bad.len(), 4, "{bad:?}");
+        // valores que vieram de uma consulta valem
+        assert!(super::ungrounded(&json!({ "clientId": "abc123" }), "pergunta\n{\"id\":\"abc123\"}").is_empty());
+    }
 
     #[test]
     fn limites_antes_de_enviar() {

@@ -19,7 +19,6 @@ mod work;
 mod jsx;
 mod fans;
 mod http;
-mod model;
 mod nudge;
 mod os;
 mod style;
@@ -59,7 +58,6 @@ struct Stream {
     console: Option<console::Console>, // o comando rodando agora (ou o último), para o painel
     work: bool,          // tarefa: o painel de trabalho mostra cada passo
     at: (usize, usize),  // o passo atual e o limite
-    skip_history: bool,  // comandos internos (ex.: troca de modelo) não entram no histórico da LLM
 }
 type Slot = Arc<Mutex<Stream>>;
 
@@ -92,7 +90,6 @@ impl Drop for Llm {
     fn drop(&mut self) {
         browser::shutdown();
         servers::stop(""); // e os servidores que ele subiu também param
-        model::shutdown(); // e o llama-server se trocamos o modelo em tempo de execução
     }
 }
 
@@ -167,51 +164,6 @@ impl Llm {
         self.asked = None;
     }
 
-    /// Trata pedidos diretos de consulta ou troca de modelo local (`qwen3` ↔ `coder`).
-    /// Retorna `true` se o pedido foi atendido aqui (sem enviar à LLM).
-    pub fn handle_model(&mut self, question: &str) -> bool {
-        let Some(action) = model::parse(question) else { return false };
-        match model::plan(action) {
-            Ok(answer) => {
-                let slot: Slot = Arc::new(Mutex::new(Stream {
-                    raw: answer,
-                    done: true,
-                    skip_history: true,
-                    ..Default::default()
-                }));
-                self.slot = Some(slot);
-                self.asking = question.to_string();
-                self.text.clear();
-                self.notes.clear();
-                self.seen = 0;
-                self.asked = None;
-            }
-            Err(target) => {
-                let slot: Slot = Arc::new(Mutex::new(Stream {
-                    skip_history: true,
-                    ..Default::default()
-                }));
-                self.slot = Some(slot.clone());
-                self.asking = question.to_string();
-                self.text.clear();
-                self.notes.clear();
-                self.seen = 0;
-                self.asked = Some(std::time::Instant::now());
-                thread::spawn(move || {
-                    let result = model::switch_to(target, &slot);
-                    if let Ok(mut s) = slot.lock() {
-                        match result {
-                            Ok(msg) => s.raw = msg,
-                            Err(e) => s.err = Some(e),
-                        }
-                        s.done = true;
-                    }
-                });
-            }
-        }
-        true
-    }
-
     pub fn ask(&mut self, question: String) {
         let slot: Slot = Arc::default();
         self.slot = Some(slot.clone());
@@ -254,24 +206,19 @@ impl Llm {
             return if grew { Poll::Grew } else { Poll::Idle };
         }
         let err = s.err.clone();
-        let skip_history = s.skip_history;
         drop(s);
         self.slot = None;
         match err {
             Some(e) if self.text.is_empty() => Poll::Done(Err(e)),
             _ if self.text.is_empty() => Poll::Done(Err("Resposta vazia".into())),
             _ => {
-                if !skip_history {
-                    let mut kept: String = self.text.chars().take(MEMORY_CHARS).collect();
-                    if kept.len() < self.text.len() {
-                        kept.push_str(" [...]");
-                    }
-                    self.history.push((std::mem::take(&mut self.asking), kept));
-                    let extra = self.history.len().saturating_sub(MEMORY);
-                    self.history.drain(..extra);
-                } else {
-                    self.asking.clear();
+                let mut kept: String = self.text.chars().take(MEMORY_CHARS).collect();
+                if kept.len() < self.text.len() {
+                    kept.push_str(" [...]");
                 }
+                self.history.push((std::mem::take(&mut self.asking), kept));
+                let extra = self.history.len().saturating_sub(MEMORY);
+                self.history.drain(..extra);
                 Poll::Done(Ok(self.text.clone()))
             }
         }
@@ -305,7 +252,7 @@ pub fn skills() -> Vec<crate::morph::shapes::Skill> {
     }).collect()
 }
 
-/// O texto depois do "pensamento" do Qwen3 (vazio enquanto ele pensa).
+/// O texto depois do "pensamento" do modelo (vazio enquanto ele pensa).
 fn strip_think(text: &str) -> &str {
     match (text.find("<think>"), text.find("</think>")) {
         (_, Some(i)) => &text[i + "</think>".len()..],
@@ -339,7 +286,7 @@ fn strip_raw_tool_json(text: &str) -> &str {
         }
     }
     // um bloco ```json ainda aberto que começa com `{`: pode ser uma chamada se formando
-    // (o Qwen2.5-Coder escreve assim); só aparece quando o bloco fechar
+    // (alguns modelos escrevem assim); só aparece quando o bloco fechar
     if text.matches("```").count() % 2 == 1 {
         if let Some(fence) = text.rfind("```") {
             let rest = &text[fence + 3..];

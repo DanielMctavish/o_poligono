@@ -9,10 +9,9 @@
 # o instalador oficial) e, no Linux, o compilador C que ele usa. Compila
 # sozinho sempre que o código mudar. Se a LLM local estiver instalada (llm/ ou
 # um llama-server no PATH), sobe o servidor do modelo e o desliga ao sair.
-#   O_POLIGONO_MODELO=coder ./poligono # usa o Qwen2.5-Coder-7B-Instruct (focado em código, ≈ 4,7 GB)
 #   O_POLIGONO_NGL=0 ./poligono 8      # roda o modelo na CPU/RAM em vez da placa
 #   O_POLIGONO_CTX=8192 ./poligono     # memória menor (escreve ~70 linhas por vez; padrão 24576)
-# No Linux, a LLM se instala com  ./instalar-llm  (ou  ./instalar-llm --coder).
+# No Linux, a LLM (Granite 4.2 8B) se instala com  ./instalar-llm.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -102,23 +101,8 @@ if [[ $(uname) == Linux && -z ${O_POLIGONO_GFX:-} && " $* " == *" 8 "* && -t 0 &
 fi
 
 # --- a LLM local -----------------------------------------------------------
-MODELO=${O_POLIGONO_MODELO:-qwen3}
-case "$MODELO" in
-  coder)
-    MODEL=llm/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf
-    MODEL_LABEL="Qwen2.5-Coder-7B-Instruct, uns 4,7 GB"
-    INSTALAR_FLAG="--coder"
-    ;;
-  qwen3|geral)
-    MODEL=llm/models/Qwen3-8B-Q4_K_M.gguf
-    MODEL_LABEL="Qwen3-8B, uns 5 GB"
-    INSTALAR_FLAG=""
-    ;;
-  *)
-    fala "Não conheço o modelo '$MODELO'. Use O_POLIGONO_MODELO=qwen3 ou O_POLIGONO_MODELO=coder."
-    exit 1
-    ;;
-esac
+MODEL=llm/models/granite-4.2-8b-Q4_K_M.gguf
+MODEL_LABEL="Granite 4.2 8B, uns 5,5 GB"
 SERVER=llm/llama.cpp/build/bin/llama-server           # macOS: Metal; Linux: o build de lá
 if [[ $(uname) == Darwin ]]; then
   VK_SERVER=llm/llama.cpp/build-vulkan/bin/llama-server # Vulkan (MoltenVK)
@@ -163,8 +147,7 @@ if [[ -x $SERVER && -f $MODEL ]] && ! curl -s -m 1 127.0.0.1:8080/health >/dev/n
   ) &
   SRV=$!
   echo "$SRV" >llm/server.pid
-  echo "$MODELO" >llm/model
-  # ao sair: primeiro o vigia (para não subir o reserva), depois o servidor (inclusive se foi trocado em execução)
+  # ao sair: primeiro o vigia (para não subir o reserva), depois o servidor
   trap '
     kids=$(pgrep -P $SRV 2>/dev/null || true); kill $SRV 2>/dev/null; kill $kids 2>/dev/null
     if [[ -f llm/server.pid ]]; then
@@ -179,10 +162,10 @@ elif [[ ! -f $MODEL ]]; then
   oi
   fala "Pra conversar eu preciso do meu cérebro: a LLM (o modelo $MODEL_LABEL) e o programa que roda ela."
   if [[ $(uname) == Linux ]] && pergunta "Vamos baixar e instalar agora? (leva de 10 a 30 minutos, depende da internet)"; then
-    O_POLIGONO_DE_DENTRO=1 ./instalar-llm ${INSTALAR_FLAG:+$INSTALAR_FLAG} && exec ./poligono "$@" # instalou: recomeça, já com a LLM
-    fala "A instalação não terminou. O cubo abre mesmo assim; quando quiser, rode ./instalar-llm${INSTALAR_FLAG:+ $INSTALAR_FLAG}."
+    O_POLIGONO_DE_DENTRO=1 ./instalar-llm && exec ./poligono "$@" # instalou: recomeça, já com a LLM
+    fala "A instalação não terminou. O cubo abre mesmo assim; quando quiser, rode ./instalar-llm."
   elif [[ $(uname) == Linux ]]; then
-    fala "Combinado. O cubo abre, mas sem a LLM eu não respondo perguntas. Quando quiser:  ./instalar-llm${INSTALAR_FLAG:+ $INSTALAR_FLAG}"
+    fala "Combinado. O cubo abre, mas sem a LLM eu não respondo perguntas. Quando quiser:  ./instalar-llm"
   else
     fala "Ela não está em $MODEL. O cubo abre, mas sem ela eu não respondo perguntas."
   fi

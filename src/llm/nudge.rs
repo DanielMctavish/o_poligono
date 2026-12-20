@@ -88,7 +88,7 @@ pub const WEB: &str = "ATENÇÃO: você TEM acesso real à internet pelas ferram
     que foi perguntado; depois responda só com o que vier nos resultados, citando as fontes.";
 
 /// A pergunta pede a internet, ou um dado que muda com o tempo? (Modelos menos treinados em
-/// ferramentas, como o Qwen2.5-Coder, respondem isso de memória se não forem empurrados.)
+/// ferramentas respondem isso de memória se não forem empurrados.)
 pub fn needs_web(question: &str) -> bool {
     let t = super::text::normalize(question);
     const ASKED: &[&str] = &["pesquis", "na internet", "na web", "no google", "busca na", "busque ",
@@ -107,8 +107,7 @@ pub fn hint_web(msgs: &mut [Value]) {
     let Some(text) = last["content"].as_str() else { return };
     const HINT: &str = "\n(Isto pede dados atuais ou da internet: chame a ferramenta buscar antes de responder; \
         sua memória parou em 2024.)";
-    let (body, tail) = text.strip_suffix(" /no_think").map_or((text, ""), |b| (b, " /no_think"));
-    last["content"] = Value::String(format!("{body}{HINT}{tail}"));
+    last["content"] = Value::String(format!("{text}{HINT}"));
 }
 
 /// A resposta nega ter internet, ou empurra o usuário a procurar sozinho?
@@ -120,6 +119,18 @@ pub fn denied_web(text: &str) -> bool {
         "recomendo consultar", "verifique em fontes", "consulte fontes", "verificar a pagina oficial",
         "nao encontrei informac", "nao tenho informac", "ainda nao aconteceu", "ainda vai acontecer"];
     DENY.iter().any(|w| t.contains(w))
+}
+
+pub const CLAIMED: &str = "ATENÇÃO: você disse que criou, alterou ou apagou algo, mas NENHUMA requisição foi \
+    feita: nada mudou no sistema. Se o usuário deu todos os dados, chame requests_http agora. Se falta algum, diga \
+    a ele que ainda NÃO criou nada e pergunte só o que falta.";
+
+/// A resposta diz que mudou dados ("criei", "criado com sucesso", "atualizei")?
+pub fn claims(text: &str) -> bool {
+    let t = super::text::normalize(text);
+    ["criei", "foi criado", "criado com sucesso", "atualizei", "foi atualizado", "atualizado com sucesso", "alterei",
+        "foi alterado", "apaguei", "foi apagado", "excluido com sucesso", "removido com sucesso", "cadastrei"]
+        .iter().any(|w| t.contains(w))
 }
 
 /// O aviso que cabe a uma resposta final, se ela não bate com o que foi feito.
@@ -164,13 +175,8 @@ pub fn retry(msgs: &mut Vec<Value>, slot: &Slot, warning: &str) -> Result<(), St
     } else {
         cleaned
     };
-    let msg = if super::model::is_thinking() {
-        format!("{warning} /no_think")
-    } else {
-        warning.to_string()
-    };
     msgs.push(json!({ "role": "assistant", "content": kept }));
-    msgs.push(json!({ "role": "user", "content": msg }));
+    msgs.push(json!({ "role": "user", "content": warning }));
     Ok(())
 }
 

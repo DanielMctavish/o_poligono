@@ -163,7 +163,7 @@ Outros acessos:
 - Use SÓ os dados que o usuário deu. NUNCA invente cliente, CPF, nome, e-mail, endereço, clientId nem proposalId: se ele não deu, deixe o campo de fora.
 - Faltou um obrigatório (status com observations, bank, installment_value, installment_count, estimated_rate, final_value)? Pergunte antes de enviar.
 - Para mudar um contrato: GET /contract/find?contractId=ID primeiro, depois PATCH /contract/update?contractId=ID com só os campos que mudam.
-- Exemplo de criação: POST /contract/create-contract com {"status":{"status":"PENDÊNCIA","observations":"..."},"bank":"104 | CAIXA","installment_value":350.5,"installment_count":84,"estimated_rate":1.8,"final_value":25000}.
+- Formato da criação (os <...> são os dados DO USUÁRIO; nunca copie valores de exemplo): POST /contract/create-contract com {"status":{"status":"<status>","observations":"<observação>"},"bank":"<banco>","installment_value":<parcela>,"installment_count":<nº de parcelas>,"estimated_rate":<taxa>,"final_value":<valor final>}.
 - Listagem: GET /contract/list?take=10 (sempre com take, senão conta como exportação completa e pode dar 429).
 
 ## Glossário

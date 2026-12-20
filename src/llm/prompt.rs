@@ -132,11 +132,6 @@ pub fn ctx() -> usize {
     }
 }
 
-/// Esquece o contexto cacheado (após trocar o modelo/servidor).
-pub fn reset_ctx() {
-    CTX_NOW.store(0, std::sync::atomic::Ordering::Relaxed);
-}
-
 fn server_ctx() -> Option<usize> {
     let addr = std::env::var("O_POLIGONO_LLM").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(2)).build();
@@ -208,9 +203,6 @@ fn user(question: &str, brief: &str, material: &str, map: &str) -> String {
         u.push_str("\nPERGUNTA DO USUÁRIO: ");
     }
     u.push_str(question);
-    if super::model::is_thinking() {
-        u.push_str(" /no_think");
-    }
     u
 }
 

@@ -1,5 +1,5 @@
 //! Conversa com o llama-server (HTTP local, streaming SSE) e o ciclo das
-//! ferramentas nativas do Qwen3 (`buscar` e `abrir`): quando o modelo chama
+//! ferramentas nativas do modelo (`buscar` e `abrir`): quando o modelo chama
 //! uma, a busca roda, o resultado volta como mensagem `tool` e ele continua.
 //! Só o texto da resposta aparece na tela; as chamadas nunca.
 
@@ -48,6 +48,8 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
         super::nudge::hint_web(&mut msgs);
     }
     let mut web_nudged = false; // já pediu de novo para buscar, depois de uma resposta sem busca
+    let mut claim_nudged = false; // já cobrou um "criei" sem requisição
+    let built = msgs.len().saturating_sub(1); // a mensagem da pergunta (com instruções e material)
     slot.lock().map_err(|_| "A LLM falhou")?.work = term; // tarefa: o painel de trabalho mostra cada passo
     for step in 0..=steps + 3 {
         if step > limit {
@@ -77,12 +79,11 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
             if empty && !nudged {
                 nudged = true;
                 slot.lock().map_err(|_| "A LLM falhou")?.raw.clear();
-                let suffix = if super::model::is_thinking() { " /no_think" } else { "" };
                 if step == 0 {
-                    msgs.push(json!({ "role": "user", "content": format!("Sua resposta veio vazia. Faça o que foi pedido: {question}{suffix}") }));
+                    msgs.push(json!({ "role": "user", "content": format!("Sua resposta veio vazia. Faça o que foi pedido: {question}") }));
                     continue;
                 }
-                msgs.push(json!({ "role": "user", "content": format!("Responda agora, em texto, com o que você já tem: {question}{suffix}") }));
+                msgs.push(json!({ "role": "user", "content": format!("Responda agora, em texto, com o que você já tem: {question}") }));
                 turn(&msgs, slot, None, false)?;
             } else if web && searches == 0 && !web_nudged && !empty && refused < 2 && slot.lock().is_ok_and(|s| {
                 // respondeu sem buscar: negou ter internet, ou era pergunta que pede a web (fora de tarefas)
@@ -93,6 +94,11 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
                 force_tool = true;
                 limit = limit.max(step + 2);
                 super::nudge::retry(&mut msgs, slot, super::nudge::WEB)?;
+                continue;
+            } else if !acted && !claim_nudged && !empty && super::http::mentioned(question) && slot.lock().is_ok_and(|s| super::nudge::claims(&super::clean(&s.raw))) {
+                claim_nudged = true; // disse que criou/alterou na API sem ter feito a requisição
+                limit = limit.max(step + 2);
+                super::nudge::retry(&mut msgs, slot, super::nudge::CLAIMED)?;
                 continue;
             } else if last_bad && !warned && term && !empty {
                 warned = true; // ia dizer "pronto" logo depois de uma falha: uma chance de refazer ou de admitir
@@ -136,8 +142,8 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
             } else {
                 files::write(&path, v["conteudo"].as_str().unwrap_or(""), slot)
             }
-        } else if let Some(r) = super::http::call(&name, &v, slot) {
-            r
+        } else if name == "requests_http" {
+            super::http::call(&v, slot, &known(&msgs, built, question))
         } else if let Some(r) = super::project::call(&name, &v, slot).or_else(|| super::servers::call(&name, &v, slot)) {
             r
         } else if name == "apagar" {
@@ -178,6 +184,20 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     Ok(())
 }
 
+/// O que o usuário disse (a pergunta e as anteriores) e o que as ferramentas devolveram:
+/// só daí podem sair os valores de uma requisição que muda dados.
+fn known(msgs: &[Value], built: usize, question: &str) -> String {
+    let mut out = question.to_string();
+    for (i, m) in msgs.iter().enumerate() {
+        let user_before = m["role"] == "user" && i < built;
+        if user_before || m["role"] == "tool" {
+            out.push('\n');
+            out.push_str(m["content"].as_str().unwrap_or(""));
+        }
+    }
+    out
+}
+
 /// Clicar e digitar no navegador, com a aprovação do usuário (como o terminal).
 fn browse(name: &str, v: &Value, slot: &Slot) -> String {
     let arg = |k: &str| v[k].as_str().unwrap_or("").trim().to_string();
@@ -214,14 +234,11 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>, force_tool: bool) -> 
         "repeat_penalty": 1.08,
         "stream": true,
     });
-    if super::model::is_thinking() {
-        body["chat_template_kwargs"] = json!({ "enable_thinking": false });
-    }
+    // o Granite 4.2 raciocina antes de responder: desligado, responde bem mais rápido
+    body["chat_template_kwargs"] = json!({ "enable_thinking": false });
     if let Some(t) = tools.filter(|t| t.as_array().is_some_and(|a| !a.is_empty())) {
         body["tools"] = t;
-        // "required" só no Qwen3: no Qwen2.5-Coder a gramática que o llama.cpp impõe o faz
-        // gerar sem parar até o limite de tokens (nenhuma chamada sai)
-        if force_tool && super::model::is_thinking() {
+        if force_tool {
             body["tool_choice"] = json!("required");
         }
     }
@@ -379,7 +396,7 @@ fn extract_call(v: &Value) -> Option<(String, String)> {
 /// Uma chamada de ferramenta escrita como texto:
 /// 1) `<tool_call>{"name":…,"arguments":{…}}</tool_call>`
 /// 2) bloco markdown ` ```json { "name": …, "arguments": {…} } ``` `
-/// 3) JSON puro `{ "name": …, "arguments": {…} }` (comum no Qwen2.5-Coder).
+/// 3) JSON puro `{ "name": …, "arguments": {…} }` (comum em modelos menos treinados em ferramentas).
 fn as_text(raw: &str) -> Option<(String, String)> {
     if let Some((_, after)) = raw.split_once("<tool_call>") {
         let body = after.split_once("</tool_call>").map_or(after, |b| b.0);

@@ -1,12 +1,12 @@
 //! O catálogo de ferramentas oferecido ao modelo, no formato de funções da
-//! API (o Qwen3 foi treinado nisso): web, terminal, arquivos, projeto,
+//! API (o Granite foi treinado nisso): web, terminal, arquivos, projeto,
 //! servidores e navegador.
 
 use serde_json::{json, Value};
 
 use super::{browser, files};
 
-/// As ferramentas, no formato de funções da API (o Qwen3 foi treinado nisso).
+/// As ferramentas, no formato de funções da API (o Granite foi treinado nisso).
 pub fn tools(web: bool, term: bool) -> Value {
     let mut all = Vec::new();
     if web {
