@@ -146,7 +146,7 @@ fn open(url: &str, question: &str) -> String {
     let via = if super::browser::enabled() { super::browser::page_text(url).ok().filter(|t| !t.trim().is_empty()) } else { None };
     let body = match via.map(Ok).unwrap_or_else(|| fetch_text(&agent(), url)) {
         Ok(b) => b,
-        Err(e) => return format!("Não consegui abrir {url}: {e}"),
+        Err(e) => return format!("Não consegui abrir {url}: {e}. Se você montou esse endereço, ele provavelmente não existe: use buscar para achar a página certa."),
     };
     let mut out = format!("PÁGINA {url}:\n");
     // página pequena (ou JSON de API pequeno): inteira, sem escolher trechos

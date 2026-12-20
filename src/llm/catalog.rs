@@ -71,7 +71,9 @@ fn web_tools() -> Value {
                 "properties": { "consulta": { "type": "string", "description": "poucas palavras-chave, com operadores se ajudar" } } } } },
         { "type": "function", "function": {
             "name": "abrir",
-            "description": "Abre uma página da internet pelo endereço e devolve o texto dela mais ligado à pergunta.",
+            "description": "Abre uma página da internet pelo endereço e devolve o texto dela mais ligado à pergunta. \
+                Só com um endereço que veio dos resultados de buscar, do usuário ou do material de consulta: não \
+                adivinhe URLs (para achar a página, use buscar primeiro).",
             "parameters": { "type": "object", "required": ["url"],
                 "properties": { "url": { "type": "string", "description": "endereço completo, com https://" } } } } }
     ])

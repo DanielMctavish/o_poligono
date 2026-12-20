@@ -34,6 +34,7 @@ pub fn run(flag: &str, question: &str) -> io::Result<()> {
     let mut llm = Llm::default();
     llm.ask(question.to_string());
     let (mut printed, mut noted) = (0, 0);
+    let mut shown = String::new(); // o que já saiu no stdout
     let mut out = io::stdout();
     loop {
         let state = llm.poll();
@@ -54,11 +55,17 @@ pub fn run(flag: &str, question: &str) -> io::Result<()> {
         // só linhas completas enquanto chega (a limpeza da última ainda pode mudar)
         let done = matches!(state, Poll::Done(_));
         let text = &llm.text;
+        if !text.starts_with(&shown) {
+            // o texto mudou por baixo (a chamada de ferramenta saiu, ou foi pedido de novo): recomeça
+            out.write_all(b"\n")?;
+            (printed, shown) = (0, String::new());
+        }
         let upto = if done { text.len() } else { text.rfind('\n').map_or(0, |i| i + 1) };
         if upto > printed && text.is_char_boundary(printed) {
             out.write_all(text[printed..upto].as_bytes())?;
             out.flush()?;
             printed = upto;
+            shown = text[..upto].to_string();
         }
         match state {
             Poll::Done(Err(e)) => {

@@ -39,7 +39,14 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     let mut nudged = false; // já pediu de novo depois de uma volta vazia
     let started = std::time::SystemTime::now(); // arquivos mudados depois disto são desta tarefa (npm create incluso)
     let (mut last_bad, mut warned, mut promised, mut acted) = (false, false, false, false); // falhou / avisou / prometeu sem fazer
-    let (mut limit, mut squeezed, mut seen, mut force_tool) = (steps, false, Vec::new(), false); // limit cresce uma vez: passos acabaram sem nada feito
+    let (mut limit, mut squeezed, mut seen) = (steps, false, Vec::new()); // limit cresce uma vez: passos acabaram sem nada feito
+    // a pergunta pede a internet (ou um dado novo): um lembrete junto da pergunta, senão o
+    // modelo de código responde de memória
+    let mut force_tool = false;
+    if web && super::nudge::needs_web(question) {
+        super::nudge::hint_web(&mut msgs);
+    }
+    let mut web_nudged = false; // já pediu de novo para buscar, depois de uma resposta sem busca
     slot.lock().map_err(|_| "A LLM falhou")?.work = term; // tarefa: o painel de trabalho mostra cada passo
     for step in 0..=steps + 3 {
         if step > limit {
@@ -76,6 +83,16 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
                 }
                 msgs.push(json!({ "role": "user", "content": format!("Responda agora, em texto, com o que você já tem: {question}{suffix}") }));
                 turn(&msgs, slot, None, false)?;
+            } else if web && searches == 0 && !web_nudged && !empty && refused < 2 && slot.lock().is_ok_and(|s| {
+                // respondeu sem buscar: negou ter internet, ou era pergunta que pede a web (fora de tarefas)
+                let said = super::clean(&s.raw);
+                super::nudge::denied_web(&said) || (!term && super::nudge::needs_web(question))
+            }) {
+                web_nudged = true;
+                force_tool = true;
+                limit = limit.max(step + 2);
+                super::nudge::retry(&mut msgs, slot, super::nudge::WEB)?;
+                continue;
             } else if last_bad && !warned && term && !empty {
                 warned = true; // ia dizer "pronto" logo depois de uma falha: uma chance de refazer ou de admitir
                 super::nudge::retry(&mut msgs, slot, super::nudge::FAILED)?;
@@ -199,7 +216,9 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>, force_tool: bool) -> 
     }
     if let Some(t) = tools.filter(|t| t.as_array().is_some_and(|a| !a.is_empty())) {
         body["tools"] = t;
-        if force_tool {
+        // "required" só no Qwen3: no Qwen2.5-Coder a gramática que o llama.cpp impõe o faz
+        // gerar sem parar até o limite de tokens (nenhuma chamada sai)
+        if force_tool && super::model::is_thinking() {
             body["tool_choice"] = json!("required");
         }
     }

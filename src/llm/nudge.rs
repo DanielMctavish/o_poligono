@@ -82,6 +82,45 @@ pub fn refused(text: &str) -> bool {
     DENY.iter().any(|w| t.contains(w))
 }
 
+pub const WEB: &str = "ATENÇÃO: você TEM acesso real à internet pelas ferramentas buscar e abrir, e respondeu sem \
+    usá-las. Sua memória parou em 2024 e está desatualizada. Chame AGORA buscar com poucas palavras-chave sobre o \
+    que foi perguntado; depois responda só com o que vier nos resultados, citando as fontes.";
+
+/// A pergunta pede a internet, ou um dado que muda com o tempo? (Modelos menos treinados em
+/// ferramentas, como o Qwen2.5-Coder, respondem isso de memória se não forem empurrados.)
+pub fn needs_web(question: &str) -> bool {
+    let t = super::text::normalize(question);
+    const ASKED: &[&str] = &["pesquis", "na internet", "na web", "no google", "busca na", "busque ",
+        "buscar na", "procure na", "procura na", "procurar na", "site oficial"];
+    const FRESH: &[&str] = &["hoje", "noticia", "cotacao", "preco d", "previsao do tempo", "clima", "mais recente",
+        "mais nova", "mais novo", "ultima versao", "versao atual", "lancamento", "lancou", "quem ganhou",
+        "resultado do jogo", "placar", "atualmente", "neste momento", "esta semana", "este mes", "este ano"];
+    // um ano de 2025 em diante: depois do que o modelo conhece
+    let year = t.split(|c: char| !c.is_ascii_digit()).any(|w| w.len() == 4 && w.parse::<u32>().is_ok_and(|y| (2025..2100).contains(&y)));
+    year || ASKED.iter().chain(FRESH).any(|w| t.contains(w))
+}
+
+/// Lembrete junto da pergunta (a última mensagem): busque antes de responder.
+pub fn hint_web(msgs: &mut [Value]) {
+    let Some(last) = msgs.last_mut() else { return };
+    let Some(text) = last["content"].as_str() else { return };
+    const HINT: &str = "\n(Isto pede dados atuais ou da internet: chame a ferramenta buscar antes de responder; \
+        sua memória parou em 2024.)";
+    let (body, tail) = text.strip_suffix(" /no_think").map_or((text, ""), |b| (b, " /no_think"));
+    last["content"] = Value::String(format!("{body}{HINT}{tail}"));
+}
+
+/// A resposta nega ter internet, ou empurra o usuário a procurar sozinho?
+pub fn denied_web(text: &str) -> bool {
+    let t = super::text::normalize(text);
+    const DENY: &[&str] = &["acesso a internet", "acessar a internet", "navegar na internet", "navegar na web",
+        "pesquisar na internet", "fazer pesquisas", "realizar pesquisas", "em tempo real", "data de corte",
+        "meu conhecimento", "minha base de conhecimento", "meus dados de treinamento", "recomendo verificar",
+        "recomendo consultar", "verifique em fontes", "consulte fontes", "verificar a pagina oficial",
+        "nao encontrei informac", "nao tenho informac", "ainda nao aconteceu", "ainda vai acontecer"];
+    DENY.iter().any(|w| t.contains(w))
+}
+
 /// O aviso que cabe a uma resposta final, se ela não bate com o que foi feito.
 pub fn why(text: &str, acted: bool) -> Option<&'static str> {
     if promised(text) {
@@ -137,6 +176,18 @@ pub fn retry(msgs: &mut Vec<Value>, slot: &Slot, warning: &str) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::promised;
+
+    #[test]
+    fn precisa_da_web() {
+        assert!(super::needs_web("quem ganhou a copa do mundo de 2026?"));
+        assert!(super::needs_web("pesquisa na internet a cotação do dólar"));
+        assert!(super::needs_web("qual a versão mais recente do node?"));
+        assert!(!super::needs_web("como funciona o borrow checker?"));
+        assert!(!super::needs_web("agora muda a cor do botão para azul"));
+        assert!(super::denied_web("Não tenho acesso à internet em tempo real."));
+        assert!(super::denied_web("Recomendo verificar a página oficial da FIFA."));
+        assert!(!super::denied_web("O Rust 1.100 saiu em 12/11/2026. Fonte: endoflife.date"));
+    }
 
     #[test]
     fn promessa_sem_acao() {

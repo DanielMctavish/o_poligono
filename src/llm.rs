@@ -337,6 +337,17 @@ fn strip_raw_tool_json(text: &str) -> &str {
             }
         }
     }
+    // um bloco ```json ainda aberto que começa com `{`: pode ser uma chamada se formando
+    // (o Qwen2.5-Coder escreve assim); só aparece quando o bloco fechar
+    if text.matches("```").count() % 2 == 1 {
+        if let Some(fence) = text.rfind("```") {
+            let rest = &text[fence + 3..];
+            let (lang, body) = rest.split_once('\n').unwrap_or((rest, ""));
+            if matches!(lang.trim(), "" | "json") && (body.trim().is_empty() || body.trim_start().starts_with('{')) {
+                return &text[..fence];
+            }
+        }
+    }
     text
 }
 
