@@ -27,6 +27,7 @@ pub struct Console {
     pub ran: bool,             // este passo rodou um comando: a saída dele fica no histórico
     pub waiting: bool,         // esperando o usuário aprovar (Enter / Esc)
     pub cmd_at: Option<usize>, // a linha "$ comando" deste passo, enquanto o comando chega
+    pub answering: Option<Instant>, // desde quando ele escreve texto (a resposta, ou um "vou criar..." antes da ferramenta)
     state: [(u8, bool); 2],
     keep: usize,               // quantas linhas guardar    // por saída: estado do filtro de ESC (0 texto, 1 ESC, 2 CSI, 3 OSC) e `\r` pendente
 }
@@ -45,6 +46,7 @@ impl Console {
             log: Vec::new(),
             ran: false,
             waiting: false,
+            answering: None,
             cmd_at: None,
             state: [(0, false); 2],
             keep: KEEP,

@@ -19,13 +19,18 @@ const RED: [u8; 3] = [235, 95, 95];
 const YELLOW: [u8; 3] = [230, 200, 95];
 /// Quanto tempo o painel fica depois que o comando termina.
 const LINGER: Duration = Duration::from_millis(2500);
+/// Escrevendo texto há mais que isto: é a resposta (o prefácio de uma ferramenta é curto), o painel sai.
+const ANSWER: Duration = Duration::from_millis(1500);
 
 /// O console a mostrar agora, se houver.
 fn current(st: &State) -> Option<Console> {
     if !st.llm.busy() {
         return None;
     }
-    st.llm.console().filter(|c| c.done.as_ref().is_none_or(|(_, at)| at.elapsed() < LINGER))
+    st.llm.console()
+        .filter(|c| c.done.as_ref().is_none_or(|(_, at)| at.elapsed() < LINGER))
+        // a tarefa acabou e ele está escrevendo a resposta: o painel sai e deixa a resposta à vista
+        .filter(|c| c.answering.is_none_or(|at| at.elapsed() < ANSWER && !(c.lines.is_empty() && c.log.is_empty())))
 }
 
 /// Desenha o painel por cima das últimas linhas da área (em `out`, depois do quadro).

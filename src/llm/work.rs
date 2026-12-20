@@ -63,6 +63,7 @@ pub fn command(s: &mut Stream, title: String, cmd: &str, what: &str) {
 /// A chamada de ferramenta chegando (nome e argumentos parciais): mostra o que ela vai fazer.
 pub fn live(s: &mut Stream, name: &str, args: &str) {
     let Some(c) = s.console.as_mut().filter(|c| c.tall && c.done.is_none()) else { return };
+    c.answering = None; // era só o prefácio: a ferramenta chegou
     let path = partial(args, "caminho").or_else(|| partial(args, "pasta")).unwrap_or_default();
     let short = super::files::pretty(&super::files::resolve(path.trim()));
     let (step, limit) = s.at;
@@ -108,6 +109,7 @@ pub fn answering(s: &mut Stream) {
     if let Some(c) = s.console.as_mut().filter(|c| c.tall && c.done.is_none()) {
         c.title = format!("passo {} de {} · escrevendo a resposta", s.at.0, s.at.1);
         c.step = "respondendo…".into();
+        c.answering.get_or_insert_with(std::time::Instant::now);
     }
 }
 
