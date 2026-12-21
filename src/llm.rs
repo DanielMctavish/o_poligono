@@ -19,6 +19,7 @@ mod work;
 mod jsx;
 mod fans;
 mod http;
+mod api;
 mod live;
 mod nudge;
 mod os;
@@ -172,6 +173,7 @@ impl Llm {
     }
 
     pub fn ask(&mut self, question: String) {
+        trace(&format!("\n===== PERGUNTA: {question}"));
         let slot: Slot = Arc::default();
         self.slot = Some(slot.clone());
         let history = self.history.clone();
@@ -186,7 +188,14 @@ impl Llm {
                 note(&slot, format!("consultou: {s}"));
             }
             note(&slot, if task { "modo: tarefa".into() } else { "modo: pergunta (sem ferramentas do terminal)".into() });
+            trace(if task { "[modo: tarefa]" } else { "[modo: pergunta]" });
             let result = net::answer(messages, &question, &slot, task);
+            if result.is_ok() {
+                net::fallback(&slot);
+            }
+            if let Ok(s) = slot.lock() {
+                trace(&format!("----- RESPOSTA{}:\n{}", result.as_ref().err().map(|e| format!(" (erro: {e})")).unwrap_or_default(), clean(&s.raw)));
+            }
             if let Ok(mut s) = slot.lock() {
                 s.err = result.err();
                 s.done = true;
@@ -348,4 +357,14 @@ fn clean(text: &str) -> String {
         out.push('\n');
     }
     out.trim().to_string()
+}
+
+/// Com `O_POLIGONO_LOG=<arquivo>`, grava a conversa (perguntas, ferramentas com o
+/// resultado e respostas) nesse arquivo, para depurar o que o modelo fez.
+pub(crate) fn trace(line: &str) {
+    let Some(path) = std::env::var_os("O_POLIGONO_LOG") else { return };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        use std::io::Write;
+        let _ = writeln!(f, "{line}");
+    }
 }

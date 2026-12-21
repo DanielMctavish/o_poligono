@@ -54,12 +54,27 @@ pub fn run(cmd: &str, slot: &Slot) -> String {
     if cmd.trim().is_empty() {
         return "Comando vazio.".into();
     }
+    let quoted = quote_spaced(cmd, &super::os::desktop().display().to_string());
+    let cmd = quoted.as_str();
     if let Some(why) = super::scope::misfit(cmd, &cwd()) {
         note(slot, format!("não executou (stack errada): {cmd}"));
         return why;
     }
-    if let Some(p) = server(cmd) {
+    if let Some(why) = global(cmd) {
+        note(slot, format!("não executou (global): {cmd}"));
+        return why;
+    }
+    if let Some(r) = tool_typed(cmd, slot) {
+        return r;
+    }
+    if let Some(why) = kills(cmd) {
+        note(slot, format!("não executou (matar processo): {cmd}"));
+        return why;
+    }
+    if let Some(p) = server(cmd).map(str::to_string).or_else(|| script_server(cmd, &cwd())) {
         note(slot, format!("não executou (servidor): {cmd}"));
+        // a parte inteira do comando, com variáveis como PORT=3001 (sem o "cd pasta")
+        let p = cmd.split(['&', ';', '|']).map(str::trim).find(|s| s.contains(p.as_str()) && !s.starts_with("cd ")).unwrap_or(&p).to_string();
         return format!(
             "NÃO EXECUTADO: `{p}` inicia um servidor ou programa que fica rodando, e o terminal espera cada \
              comando terminar. Faça a instalação (ex.: npm install) aqui no terminal, separada, e depois \
@@ -77,6 +92,52 @@ pub fn run(cmd: &str, slot: &Slot) -> String {
     }
     note(slot, format!("executando: {cmd}"));
     exec(cmd, slot)
+}
+
+/// O nome de uma ferramenta digitado como comando ("servers_live"): roda a ferramenta, ou diz que é ferramenta.
+fn tool_typed(cmd: &str, slot: &Slot) -> Option<String> {
+    const TOOLS: &[&str] = &["servers_live", "parar_servidor", "iniciar_servidor", "abrir_no_navegador", "escrever_arquivo",
+        "editar_arquivo", "ler_arquivo", "procurar", "estrutura", "apagar", "requests_http", "buscar", "abrir"];
+    // em qualquer parte do comando ("cd pasta && servers_live")
+    let first = cmd.split(['&', ';', '|']).filter_map(|p| p.split_whitespace().next()).find(|w| TOOLS.contains(w))?;
+    if first == "servers_live" {
+        return Some(super::live::call(&serde_json::json!({}), slot));
+    }
+    Some(format!("NÃO EXECUTADO: `{first}` é uma FERRAMENTA, não um comando do terminal. Chame a ferramenta {first} diretamente."))
+}
+
+/// Matar processos pelo terminal: nunca por conta própria (pode ser um programa do usuário).
+fn kills(cmd: &str) -> Option<String> {
+    let w: Vec<&str> = cmd.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|')).filter(|w| !w.is_empty()).collect();
+    let kill = w.iter().any(|x| matches!(*x, "kill" | "pkill" | "killall" | "xkill")) || (w.contains(&"fuser") && w.iter().any(|x| x.starts_with("-k")));
+    kill.then(|| "NÃO EXECUTADO: não mate processos pelo terminal: o que ocupa uma porta pode ser um programa do usuário. \
+        Porta ocupada? Rode este app em OUTRA porta (ex.: PORT=3001). Só se o usuário mandar parar um servidor, use a \
+        ferramenta parar_servidor com a porta (ele aprova).".to_string())
+}
+
+/// `node app.js` / `python app.py` cujo arquivo abre um servidor (listen, app.run...): também fica rodando.
+fn script_server(cmd: &str, cwd: &std::path::Path) -> Option<String> {
+    let mut dir = cwd.to_path_buf();
+    for part in cmd.split("&&").flat_map(|p| p.split(';')) {
+        let w = super::scope::words(part);
+        match w.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["cd", d, ..] => {
+                let p = super::files::resolve(d);
+                dir = if p.is_absolute() { p } else { dir.join(d) };
+            }
+            [run @ ("node" | "nodejs" | "python" | "python3" | "bun" | "deno" | "ts-node" | "tsx"), file, ..] if !file.starts_with('-') => {
+                let path = if std::path::Path::new(file).is_absolute() { file.into() } else { dir.join(file) };
+                let code = std::fs::read_to_string(path).unwrap_or_default();
+                let serves = [".listen(", "createServer(", "app.run(", "uvicorn.run(", "serve_forever(", "Deno.serve(", "Bun.serve("]
+                    .iter().any(|k| code.contains(k));
+                if serves {
+                    return Some(format!("{run} {file}"));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Comandos que destroem o que existe: recusados sempre (para apagar há a ferramenta apagar, que usa a Lixeira).
@@ -102,16 +163,108 @@ const SERVERS: &[&str] = &[
 
 /// O trecho do comando que sobe um servidor, se houver (e não estiver em segundo plano com &).
 fn server(cmd: &str) -> Option<&'static str> {
+    // em segundo plano (cmd &, nohup) também não: fica órfão, sem log, e o Polígono perde o controle dele
     let c = cmd.trim();
-    if c.ends_with('&') || c.contains("nohup") {
-        return None;
+    // cada parte do comando sozinha; instalar um pacote (npm install nodemon) não inicia nada
+    c.split(['&', ';', '|']).filter(|p| !installs(p)).find_map(|part| {
+        let flat = part.split_whitespace().collect::<Vec<_>>().join(" ");
+        SERVERS.iter().find(|s| {
+            let s = **s;
+            flat == s || flat.starts_with(&format!("{s} ")) || flat.contains(&format!(" {s} ")) || flat.ends_with(&format!(" {s}"))
+        }).copied()
+    })
+}
+
+/// O caminho da área de trabalho tem espaço ("Área de trabalho"); escrito sem aspas, o shell
+/// o parte em três. Põe aspas nele (até o fim do argumento) onde ele aparece fora de aspas.
+fn quote_spaced(cmd: &str, path: &str) -> String {
+    if !path.contains(' ') {
+        return cmd.to_string();
     }
-    let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || ch == ';' || ch == '&' || ch == '|').filter(|w| !w.is_empty()).collect();
-    let flat = words.join(" ");
-    SERVERS.iter().find(|s| {
-        let s = **s;
-        flat == s || flat.starts_with(&format!("{s} ")) || flat.contains(&format!(" {s} ")) || flat.ends_with(&format!(" {s}"))
-    }).copied()
+    let mut out = String::new();
+    let mut rest = cmd;
+    while let Some(i) = rest.find(path) {
+        let before = &rest[..i];
+        let open = before.matches('"').count() % 2 == 1 || before.matches('\'').count() % 2 == 1 || before.ends_with('\\');
+        let after = &rest[i + path.len()..];
+        // a aspa fecha antes de chaves e curingas, para o shell ainda expandir ({src,public}, *.js)
+        let end = after.find(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')' | '>' | '<' | '{' | '*' | '?')).unwrap_or(after.len());
+        out.push_str(before);
+        if open {
+            out.push_str(&rest[i..i + path.len() + end]);
+        } else {
+            out.push('"');
+            out.push_str(&rest[i..i + path.len() + end]);
+            out.push('"');
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Instalar global (npm -g) mexe no sistema e quase sempre pede sudo: recusa e diz o caminho certo.
+fn global(cmd: &str) -> Option<String> {
+    cmd.split(['&', ';', '|']).find(|p| {
+        let w: Vec<&str> = p.split_whitespace().collect();
+        let pm = matches!(w.first(), Some(&("npm" | "pnpm" | "bun")));
+        (pm && w.iter().any(|a| *a == "-g" || *a == "--global")) || (w.first() == Some(&"yarn") && w.get(1) == Some(&"global"))
+    }).map(|p| format!("NÃO EXECUTADO: `{}` instala global, no sistema (e pede sudo). Instale no projeto: cd na pasta \
+        e npm install <pacote>; para rodar uma ferramenta sem instalar, use npx.", p.trim()))
+}
+
+/// `npm install x`, `yarn add x`, `pip install x`...: só instala.
+fn installs(part: &str) -> bool {
+    let w: Vec<&str> = part.split_whitespace().filter(|w| !w.starts_with('-')).collect();
+    matches!(w.as_slice(),
+        ["npm" | "pnpm" | "bun", "install" | "i" | "add" | "ci" | "uninstall" | "remove" | "rm", ..]
+        | ["yarn", "add" | "install" | "remove", ..]
+        | ["pip" | "pip3" | "pipx", "install" | "uninstall", ..]
+        | ["python" | "python3", "-m", "pip", ..])
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn aspas_no_caminho_com_espaco() {
+        let d = "/home/a/Área de trabalho";
+        assert_eq!(super::quote_spaced("ls -la /home/a/Área de trabalho", d), r#"ls -la "/home/a/Área de trabalho""#);
+        assert_eq!(super::quote_spaced("cd /home/a/Área de trabalho/app && npm i", d), r#"cd "/home/a/Área de trabalho/app" && npm i"#);
+        assert_eq!(super::quote_spaced(r#"cd "/home/a/Área de trabalho/app""#, d), r#"cd "/home/a/Área de trabalho/app""#);
+        assert_eq!(super::quote_spaced("mkdir -p /home/a/Área de trabalho/app/{src,public}", d), r#"mkdir -p "/home/a/Área de trabalho/app/"{src,public}"#);
+    }
+
+    #[test]
+    fn nao_mata_nem_roda_servidor_no_terminal() {
+        assert!(super::kills("kill -9 3581").is_some());
+        assert!(super::kills("fuser -k 3000/tcp").is_some());
+        assert!(super::kills("ls skill").is_none());
+        let dir = std::env::temp_dir().join("poligono teste script");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.js"), "app.listen(3000)").unwrap();
+        std::fs::write(dir.join("conta.js"), "console.log(1+1)").unwrap();
+        let cd = format!("cd \"{}\" && ", dir.display());
+        assert_eq!(super::script_server(&format!("{cd}node index.js"), std::path::Path::new("/")).as_deref(), Some("node index.js"));
+        assert_eq!(super::script_server(&format!("{cd}node conta.js"), std::path::Path::new("/")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nada_global() {
+        assert!(super::global("npm install -g mongodb").is_some());
+        assert!(super::global("cd x && npm i --global nodemon").is_some());
+        assert!(super::global("npm install express").is_none());
+    }
+
+    #[test]
+    fn instalar_nao_e_iniciar_servidor() {
+        assert_eq!(super::server("cd \"/x/Área de trabalho/app\" && npm install express sqlite3 nodemon"), None);
+        assert_eq!(super::server("npm i -D nodemon && npx nodemon index.js"), Some("nodemon"));
+        assert!(super::server("npm run dev").is_some());
+        assert!(super::server("nohup npm start &").is_some());
+        assert!(super::missing_route("SAÍDA:\n<pre>Cannot PATCH /api/x/1/quantidade</pre>").contains("`PATCH /api/x/1/quantidade`"));
+        assert!(super::missing_route("SAÍDA:\nCannot find module 'x'").is_empty());
+    }
 }
 
 /// `gone` foi apagada: se o terminal estava dentro dela, sobe para a pasta de cima.
@@ -132,6 +285,7 @@ pub fn cwd() -> PathBuf {
 /// Pede a aprovação de `what` e espera a resposta (ou o cancelamento da
 /// pergunta). Se o usuário já aprovou tudo nesta resposta, passa direto.
 pub fn approved(what: &str, slot: &Slot) -> bool {
+    super::trace(&format!("?? aprovação: {what}"));
     {
         let Ok(mut s) = slot.lock() else { return false };
         if s.trust {
@@ -156,6 +310,7 @@ pub fn approved(what: &str, slot: &Slot) -> bool {
             return false;
         }
         if let Some(yes) = s.answer.take() {
+            super::trace(if yes { "?? aprovado" } else { "?? recusado" });
             s.ask = None;
             if let Some(c) = s.console.as_mut() {
                 c.waiting = false;
@@ -264,9 +419,10 @@ fn exec(cmd: &str, slot: &Slot) -> String {
     let mut stdout = out.join().unwrap_or_default();
     let stderr = err.join().unwrap_or_default();
     if let Some(i) = stdout.rfind(MARK) {
-        let dir = stdout[i + MARK.len()..].trim().to_string();
+        // só a primeira linha: um processo deixado em segundo plano (cmd &) pode escrever depois da marca
+        let dir = stdout[i + MARK.len()..].lines().next().unwrap_or("").trim().to_string();
         stdout.truncate(i);
-        if !dir.is_empty() {
+        if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
             *CWD.lock().unwrap_or_else(|e| e.into_inner()) = Some(PathBuf::from(dir));
         }
     }
@@ -292,7 +448,21 @@ fn exec(cmd: &str, slot: &Slot) -> String {
     if !rep.contains("SAÍDA:") && !rep.contains("ERROS") {
         rep.push_str("(sem saída)\n");
     }
+    rep.push_str(&super::live::busy_hint(&rep));
+    rep.push_str(&missing_route(&rep));
     rep
+}
+
+/// "Cannot PATCH /api/x" é a página 404 do Express: a rota não existe no servidor que está rodando.
+fn missing_route(rep: &str) -> String {
+    let Some(i) = rep.find("Cannot ") else { return String::new() };
+    let what: String = rep[i + 7..].split(['<', '\n']).next().unwrap_or("").trim().to_string();
+    if !["GET ", "POST ", "PUT ", "PATCH ", "DELETE "].iter().any(|m| what.starts_with(m)) {
+        return String::new();
+    }
+    format!("\nO SERVIDOR RESPONDEU 404 para `{what}`: essa rota NÃO existe no servidor que está rodando. O teste FALHOU; \
+        não diga que funcionou. Se você acabou de criar a rota no código, o servidor roda a versão antiga: chame \
+        iniciar_servidor de novo na pasta do projeto (ele reinicia) e teste de novo.\n")
 }
 
 /// Começo e fim de uma saída longa, com o tamanho do que foi cortado.

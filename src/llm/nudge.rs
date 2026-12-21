@@ -34,7 +34,8 @@ pub fn acted(name: &str, result: &str) -> bool {
         "escrever_arquivo" | "editar_arquivo" | "apagar" | "abrir_no_navegador" | "iniciar_servidor" | "parar_servidor" => !result.starts_with('N') && !result.starts_with("O usuário"),
         "terminal" => result.contains("CÓDIGO DE SAÍDA: 0") && !result.lines().next().is_some_and(|l| {
             let cmd = l.trim_start_matches("COMANDO: ");
-            ["ls", "cat", "pwd", "find", "grep", "rg", "head", "tail", "echo", "which", "tree", "wc", "file", "stat"]
+            ["ls", "cat", "pwd", "find", "grep", "rg", "head", "tail", "echo", "which", "tree", "wc", "file", "stat",
+             "curl", "wget", "ps", "ss", "lsof", "netstat", "env", "printenv", "du", "df"]
                 .iter().any(|r| cmd.split(&['&', ';', '|'][..]).last().unwrap_or("").trim().split_whitespace().next() == Some(*r))
         }),
         "requests_http" => result.starts_with("STATUS 2"),
@@ -45,7 +46,7 @@ pub fn acted(name: &str, result: &str) -> bool {
 /// Falhou? Recusa ("NÃO ..."), build quebrado ou comando com código de saída ≠ 0 (grep/diff/test sem achar não contam).
 pub fn bad(name: &str, result: &str) -> bool {
     let quiet = ["COMANDO: grep", "COMANDO: rg", "COMANDO: diff", "COMANDO: test", "COMANDO: ["].iter().any(|c| result.starts_with(c));
-    result.starts_with("NÃO ") || result.contains("BUILD FALHOU") || result.contains("CSS NÃO APLICADO")
+    result.starts_with("NÃO ") || result.contains("BUILD FALHOU") || result.contains("CSS NÃO APLICADO") || result.contains("API NÃO CONFERE")
         || (name == "terminal" && !quiet && result.contains("CÓDIGO DE SAÍDA: ") && !result.contains("CÓDIGO DE SAÍDA: 0\n"))
 }
 
@@ -152,6 +153,67 @@ pub const CLAIMED: &str = "ATENÇÃO: você disse que criou, alterou ou apagou a
     feita: nada mudou no sistema. Se o usuário deu todos os dados, chame requests_http agora. Se falta algum, diga \
     a ele que ainda NÃO criou nada e pergunte só o que falta.";
 
+/// O usuário falou em banco de dados?
+pub fn wants_db(said: &str) -> bool {
+    let t = super::text::normalize(said);
+    ["banco", "database", "mongo", "mysql", "postgres", "sqlite", "sql", "redis", "prisma", "sequelize", "firebase", "supabase"]
+        .iter().any(|w| t.contains(w))
+}
+
+/// Código, package.json ou comando que depende de um banco de dados externo (que nem deve estar instalado).
+pub fn uses_db(text: &str) -> Option<&'static str> {
+    const LIBS: &[&str] = &["mongoose", "mongodb", "mysql2", "mysql", "pg", "sequelize", "typeorm", "knex", "redis", "ioredis"];
+    for lib in LIBS {
+        let req = [format!("require('{lib}')"), format!("require(\"{lib}\")"), format!("from '{lib}'"), format!("from \"{lib}\""), format!("\"{lib}\":")];
+        if req.iter().any(|r| text.contains(r.as_str())) {
+            return Some(lib);
+        }
+    }
+    let first = text.split(['&', ';', '|']).filter_map(|p| p.split_whitespace().next()).find(|w| matches!(*w, "mongod" | "mysqld" | "postgres" | "pg_ctl" | "redis-server"));
+    first.map(|_| "um servidor de banco de dados")
+}
+
+pub const NO_DB: &str = "NÃO EXECUTADO: o usuário não pediu banco de dados, e um banco externo (MongoDB, MySQL, \
+    Postgres...) provavelmente nem está instalado aqui. Guarde os dados em memória (um array) ou num arquivo JSON \
+    (fs.readFileSync / fs.writeFileSync), sem dependências de banco. Reescreva sem isso.";
+
+/// O pedido manda criar ou mudar alguma coisa (arquivo, página, rota, seção)?
+pub fn makes(question: &str) -> bool {
+    let t = super::text::normalize(question);
+    let w: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).collect();
+    ["crie", "cria", "criar", "faca", "faz", "fazer", "gere", "gera", "monte", "monta", "adicione", "adiciona", "adicionar",
+     "acrescente", "acrescenta", "coloque", "coloca", "implemente", "implementa", "escreva", "escreve"].iter().any(|v| w.contains(v))
+}
+
+pub const MADE: &str = "ATENÇÃO: o usuário pediu para CRIAR ou MUDAR algo e você não gravou nem editou NENHUM arquivo: \
+    nada foi feito. Faça agora: escrever_arquivo para arquivos novos (completos), editar_arquivo para mudar os que existem. \
+    Não repita a resposta anterior.";
+
+/// segunda cobrança: ele olhou de novo e respondeu de novo sobre o que já existia
+pub fn made_again(question: &str) -> String {
+    format!("ATENÇÃO, SEGUNDA VEZ: você de novo NÃO criou nada e só descreveu o que já existe. O pedido do usuário é: «{}». \
+        Isso é um trabalho NOVO, não o anterior. A sua próxima chamada TEM de ser escrever_arquivo com o arquivo novo completo \
+        (ou editar_arquivo, se o pedido é mudar um arquivo que existe).", question.trim())
+}
+
+pub const VERIFY: &str = "ATENÇÃO: você afirmou que testou, verificou ou que algo está rodando, mas NÃO chamou \
+    nenhuma ferramenta nesta resposta: não viu nada. Confira de verdade agora (servers_live para ver o que está rodando; \
+    iniciar_servidor para rodar; terminal com curl para testar uma rota) e só então responda com o que viu.";
+
+/// A resposta afirma ter conferido algo ("testei", "está rodando")?
+pub fn checked(text: &str) -> bool {
+    let t = super::text::normalize(text);
+    tested(text) || ["verifiquei", "conferi", "esta rodando", "ja rodando", "rodando em http", "funcionando em http", "esta no ar"]
+        .iter().any(|w| t.contains(w))
+}
+
+/// A resposta diz que testou ("testei com curl", "respondem corretamente")?
+pub fn tested(text: &str) -> bool {
+    let t = super::text::normalize(text);
+    ["testado", "testei", "testada", "com curl", "curl interno", "respondem corretamente", "respostas consistentes", "responde corretamente"]
+        .iter().any(|w| t.contains(w))
+}
+
 pub const STOP: &str = "ATENÇÃO: o usuário mandou PARAR um servidor e você ainda NÃO parou nada: ele continua \
     rodando. Chame parar_servidor agora com a porta dele (o usuário aprova antes). Não responda sem chamar.";
 
@@ -199,6 +261,8 @@ pub fn promised(text: &str) -> bool {
 /// Respostas longas (código despejado na tela) são resumidas para não reforçar o erro no modelo.
 pub fn retry(msgs: &mut Vec<Value>, slot: &Slot, warning: &str) -> Result<(), String> {
     let said = std::mem::take(&mut slot.lock().map_err(|_| "A LLM falhou")?.raw);
+    super::trace(&format!("[cobrança: {}]\n[ele tinha escrito: {}]", warning.chars().take(90).collect::<String>(),
+        super::clean(&said).chars().take(200).collect::<String>()));
     let cleaned = super::clean(&said);
     let kept = if cleaned.len() > 300 {
         "[Resposta descartada: você escreveu código/texto em vez de chamar a ferramenta.]".to_string()
@@ -212,7 +276,16 @@ pub fn retry(msgs: &mut Vec<Value>, slot: &Slot, warning: &str) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::{promised, wants_stop};
+    use super::{promised, uses_db, wants_db, wants_stop};
+
+    #[test]
+    fn banco_so_se_pediu() {
+        assert_eq!(uses_db(r#"{"conteudo":"const mongoose = require('mongoose');"}"#), Some("mongoose"));
+        assert_eq!(uses_db("mongod --db x --port 27017 &"), Some("um servidor de banco de dados"));
+        assert_eq!(uses_db(r#""dependencies": { "express": "^4" }"#), None);
+        assert!(!wants_db("crie um servidor simples de cadastro de materiais escolares em nodejs"));
+        assert!(wants_db("faça com mongodb"));
+    }
 
     #[test]
     fn manda_parar_servidor() {

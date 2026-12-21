@@ -126,7 +126,7 @@ pub fn result(slot: &Slot, name: &str, result: &str) {
     let first = result.lines().next().unwrap_or("").trim();
     let checks: Vec<&str> = ["BUILD OK", "BUILD FALHOU", "CSS NÃO APLICADO", "AUDITORIA HTML"]
         .into_iter().filter(|k| result.contains(k)).collect();
-    let bad = result.starts_with("NÃO ") || result.contains("BUILD FALHOU") || result.contains("CSS NÃO APLICADO");
+    let bad = result.starts_with("NÃO ") || result.contains("BUILD FALHOU") || result.contains("CSS NÃO APLICADO") || result.contains("API NÃO CONFERE");
     let mut label = if bad {
         format!("falhou: {}", first.chars().take(70).collect::<String>())
     } else {

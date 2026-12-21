@@ -14,6 +14,9 @@ use serde_json::{json, Value};
 
 use super::{note, Slot};
 
+/// A pergunta atual manda parar um servidor? (Sem isso, só para os que o Polígono iniciou.)
+pub static STOP_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Quanto esperar cada porta responder ao teste de HTTP.
 const PROBE: Duration = Duration::from_millis(500);
 
@@ -131,6 +134,10 @@ fn describe(all: &[Listen]) -> String {
                 if let Some(cwd) = p.cwd {
                     line.push_str(&format!(" em {cwd}"));
                 }
+                let dir = if super::os::LINUX { std::fs::read_link(format!("/proc/{pid}/cwd")).ok() } else { None };
+                if let Some(r) = dir.map(|d| super::api::route_list(&d)).filter(|r| !r.is_empty()) {
+                    line.push_str(&format!(" · ROTAS (do código): {r}"));
+                }
                 if ancestors(pid).iter().any(|a| ours.contains(a)) {
                     line.push_str(" · INICIADO PELO POLÍGONO (parar_servidor encerra)");
                 }
@@ -170,6 +177,11 @@ pub fn stop_port(port: u16, slot: &Slot) -> String {
     if pid == std::process::id() {
         return format!("NÃO PARADO: a porta {port} é do próprio Polígono.");
     }
+    let mine = ancestors(pid).iter().any(|a| super::servers::pids().contains(a));
+    if !mine && !STOP_ASKED.load(std::sync::atomic::Ordering::Relaxed) {
+        return format!("NÃO PARADO: a porta {port} é de um programa do usuário ({}, pid {pid}) e ele NÃO pediu para parar \
+            nenhum servidor. Nunca pare programas do usuário por conta própria: rode o seu app em outra porta livre.", process(pid).name);
+    }
     let p = process(pid);
     let what = format!("parar o servidor na porta {port}:  {} (pid {pid})  {}", p.name, p.cmd);
     use super::shell::{approved, mode, Mode};
@@ -203,6 +215,138 @@ pub fn stop_port(port: u16, slot: &Slot) -> String {
         rep.push_str(&format!("Continuam rodando:\n{}", describe(&after)));
     }
     rep + "Diga ao usuário o resultado, em uma ou duas frases."
+}
+
+/// A saída diz "porta em uso" (EADDRINUSE, Address already in use)? Diz de quem ela é (sem
+/// mandar parar) e a próxima porta livre, para o app rodar ao lado.
+pub fn busy_hint(out: &str) -> String {
+    let Some(port) = busy_port(out) else { return String::new() };
+    let all = listening();
+    let pid = all.iter().find(|l| l.port == port).and_then(|l| l.pid);
+    if taken_by_us(port) {
+        return format!("\nA PORTA {port} É DO SERVIDOR QUE VOCÊ JÁ INICIOU: ele JÁ ESTÁ RODANDO em http://localhost:{port}. \
+            NÃO inicie outro, NÃO mude a porta: siga com o pedido do usuário usando esse endereço.\n");
+    }
+    let owner = pid.map(|p| format!("{} (pid {p})", process(p).name)).unwrap_or_else(|| "outro programa".into());
+    let free = free_port(port);
+    format!("\nPORTA {port} OCUPADA por {owner}, que NÃO é deste projeto: NÃO pare nem mate esse processo. Rode este app \
+             na porta {free} (livre): iniciar_servidor com `PORT={free} npm start` (ou `PORT={free} node arquivo.js`) se o \
+             código lê process.env.PORT; se a porta está fixa no código, mude-a para {free} com editar_arquivo.\n")
+}
+
+/// A porta que a saída diz estar em uso (EADDRINUSE / Address already in use).
+pub fn busy_port(out: &str) -> Option<u16> {
+    let low = out.to_lowercase();
+    let i = low.find("eaddrinuse").or_else(|| low.find("address already in use"))?;
+    // "port: 3000", ":::3000", "0.0.0.0:3000"...: o primeiro número de 2 a 5 dígitos depois do aviso
+    low[i..].split(|c: char| !c.is_ascii_digit()).filter(|n| (2..=5).contains(&n.len()))
+        .find_map(|n| n.parse::<u16>().ok().filter(|&p| p >= 80 && p != 98))
+}
+
+/// A porta é de um servidor que o Polígono iniciou?
+pub fn taken_by_us(port: u16) -> bool {
+    let ours = super::servers::pids();
+    listening().iter().find(|l| l.port == port).and_then(|l| l.pid).is_some_and(|p| ancestors(p).iter().any(|a| ours.contains(a)))
+}
+
+/// O servidor que o Polígono iniciou na pasta `dir` (ou numa pasta acima dela) e que subiu ANTES da última
+/// mudança no código do backend: ele roda a versão antiga. (porta, pid de quem escuta)
+pub fn stale(dir: &std::path::Path) -> Option<(u16, u32)> {
+    let root = dir.ancestors().take(4).find(|d| serving(d).is_some())?;
+    let port = serving(root)?;
+    if !taken_by_us(port) {
+        return None;
+    }
+    let pid = listening().iter().find(|l| l.port == port).and_then(|l| l.pid)?;
+    let started = started(pid)?;
+    newest_code(root, 0).filter(|t| *t > started).map(|_| (port, pid))
+}
+
+/// Aviso para o resultado de uma edição: o servidor no ar ainda roda o código de antes dela.
+pub fn stale_hint(file: &std::path::Path) -> String {
+    match file.parent().and_then(stale) {
+        Some((port, _)) => format!("\nO SERVIDOR em http://localhost:{port} AINDA RODA O CÓDIGO ANTIGO (subiu antes desta \
+            mudança): a rota nova NÃO existe nele até reiniciar. Chame iniciar_servidor de novo nesta pasta (ele reinicia \
+            sozinho na mesma porta) e só depois teste.\n"),
+        None => String::new(),
+    }
+}
+
+/// Encerra o servidor iniciado pelo Polígono do qual `pid` descende; espera a porta soltar.
+pub fn stop_ours(pid: u32) -> bool {
+    if !super::servers::stop_pids(&ancestors(pid)) {
+        return false;
+    }
+    for _ in 0..30 {
+        if !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+/// Quando o processo começou (/proc/<pid>/stat, campo 22, em tiques desde o boot).
+fn started(pid: u32) -> Option<std::time::SystemTime> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let ticks: u64 = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()?;
+    let btime: u64 = std::fs::read_to_string("/proc/stat").ok()?.lines()
+        .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
+    Some(std::time::UNIX_EPOCH + Duration::from_millis(btime * 1000 + ticks * 10)) // CLK_TCK = 100 no Linux
+}
+
+/// A mudança mais recente no código do backend (sem dependências, front estático nem dados).
+fn newest_code(dir: &std::path::Path, depth: u8) -> Option<std::time::SystemTime> {
+    const SKIP: [&str; 9] = ["node_modules", ".git", "public", "static", "dist", "build", "frontend", "client", "__pycache__"];
+    const CODE: [&str; 7] = ["js", "mjs", "cjs", "ts", "py", "env", "toml"];
+    let mut best = None;
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        let t = if p.is_dir() {
+            if depth >= 3 || SKIP.contains(&name.as_str()) || name.starts_with('.') { continue }
+            newest_code(&p, depth + 1)
+        } else if name == "package.json" || p.extension().is_some_and(|x| CODE.contains(&x.to_string_lossy().as_ref())) {
+            e.metadata().ok().and_then(|m| m.modified().ok())
+        } else {
+            None
+        };
+        best = best.max(t);
+    }
+    best
+}
+
+/// A próxima porta livre depois de `port`.
+pub fn free_port(port: u16) -> u16 {
+    let all = listening();
+    (port + 1..port.saturating_add(200)).find(|p| !all.iter().any(|l| l.port == *p)
+        && std::net::TcpListener::bind(("0.0.0.0", *p)).is_ok()).unwrap_or(port + 1)
+}
+
+/// Os servidores rodando (sem a LLM) e a pasta de onde cada um roda; se o Polígono
+/// iniciou algum, só esses (os outros são programas do usuário, sem relação com a tarefa).
+pub fn servers_dirs() -> Vec<(u16, std::path::PathBuf)> {
+    let llm = llm_port();
+    let ours = super::servers::pids();
+    let all: Vec<(u16, std::path::PathBuf, bool)> = split(listening()).0.into_iter()
+        .filter(|l| Some(l.port) != llm)
+        .filter_map(|l| {
+            let pid = l.pid?;
+            let cwd = if super::os::LINUX { std::fs::read_link(format!("/proc/{pid}/cwd")).ok()? } else { return None };
+            Some((l.port, cwd, ancestors(pid).iter().any(|a| ours.contains(a))))
+        })
+        .collect();
+    all.into_iter().filter(|s| s.2).map(|(p, d, _)| (p, d)).collect()
+}
+
+/// A porta de um servidor rodando com a pasta `dir` (o processo foi iniciado nela).
+pub fn serving(dir: &std::path::Path) -> Option<u16> {
+    let want = std::fs::canonicalize(dir).ok()?;
+    let (all, _) = split(listening());
+    all.iter().find(|l| l.pid.is_some_and(|p| {
+        let cwd = if super::os::LINUX { std::fs::read_link(format!("/proc/{p}/cwd")).ok() } else { None };
+        cwd.and_then(|c| std::fs::canonicalize(c).ok()).is_some_and(|c| c == want)
+    })).map(|l| l.port)
 }
 
 /// Espera a porta ficar livre, em passos de 100 ms; `true` se ficou.
@@ -350,6 +494,10 @@ fn ancestors(pid: u32) -> Vec<u32> {
     out
 }
 
+pub fn llm() -> Option<u16> {
+    llm_port()
+}
+
 /// A porta da LLM (`O_POLIGONO_LLM`, padrão 127.0.0.1:8080).
 fn llm_port() -> Option<u16> {
     let addr = std::env::var("O_POLIGONO_LLM").unwrap_or_else(|_| "127.0.0.1:8080".into());
@@ -373,6 +521,22 @@ fn http(port: u16) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sabe_quando_o_processo_comecou() {
+        let t = started(std::process::id()).expect("início do processo");
+        let now = std::time::SystemTime::now();
+        assert!(t <= now + Duration::from_secs(2) && now.duration_since(t).unwrap_or_default() < Duration::from_secs(600));
+    }
+
+    #[test]
+    fn porta_ocupada_sugere_outra() {
+        let l = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = busy_hint(&format!("Error: listen EADDRINUSE: address already in use :::{port}"));
+        assert!(h.contains(&format!("PORTA {port} OCUPADA")) && h.contains("NÃO pare"), "{h}");
+        assert_eq!(busy_hint("tudo certo"), "");
+    }
 
     #[test]
     fn enderecos_do_proc() {

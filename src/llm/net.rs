@@ -18,9 +18,19 @@ fn max_tokens() -> usize {
 /// Buscas/páginas por pergunta, no máximo.
 const MAX_TOOLS: usize = 3;
 /// Voltas com ferramentas por pergunta (o terminal pode precisar de vários passos).
-const MAX_STEPS: usize = 12;
+const MAX_STEPS: usize = 16;
 
 /// Nome que marca uma chamada cortada no limite de tamanho (nada é executado).
+/// Nome interno de uma "chamada" cortada porque o modelo despejava código no texto.
+const DUMP: &str = "<codigo no texto>";
+
+/// Um bloco de código aberto (```) com mais de 25 linhas no texto da resposta?
+fn code_dump(text: &str) -> bool {
+    let mut parts = text.split("```");
+    parts.next();
+    parts.next().is_some_and(|block| block.lines().count() > 25)
+}
+
 const CUT: &str = "chamada_cortada";
 
 /// Uma chamada de ferramenta: (id, nome, argumentos em JSON).
@@ -37,8 +47,12 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     let mut written: Vec<String> = Vec::new(); // arquivos que já saíram do histórico
     let mut saves: std::collections::HashMap<String, usize> = Default::default(); // gravações por caminho
     let mut refused = 0; // regravações recusadas: com 2, as ferramentas saem
+    let mut blocked: Vec<String> = Vec::new(); // chamadas recusadas (nome + argumentos): repetir não adianta
     let mut nudged = false; // já pediu de novo depois de uma volta vazia
     let started = std::time::SystemTime::now(); // arquivos mudados depois disto são desta tarefa (npm create incluso)
+    if let Ok(mut t) = files::TASK_START.lock() {
+        *t = Some(started);
+    }
     let (mut last_bad, mut warned, mut promised, mut acted) = (false, false, false, false); // falhou / avisou / prometeu sem fazer
     let (mut limit, mut squeezed, mut seen) = (steps, false, Vec::new()); // limit cresce uma vez: passos acabaram sem nada feito
     // a pergunta pede a internet (ou um dado novo): um lembrete junto da pergunta, senão o
@@ -52,10 +66,20 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
     }
     let mut web_nudged = false; // já pediu de novo para buscar, depois de uma resposta sem busca
     let mut claim_nudged = false; // já cobrou um "criei" sem requisição
+    let mut wrote = false; // gravou ou editou algum arquivo nesta resposta
+    let mut made_nudged = 0u8; // quantas vezes já cobrou um pedido de criar/mudar que terminou sem arquivo nenhum
+    let mut verify_nudged = false;
+    let mut probed = false; // testou de verdade (curl, wget, requisição) // já cobrou um "testei / está rodando" sem ferramenta nenhuma
     let (stop_asked, mut stop_called, mut stop_nudged) = (super::nudge::wants_stop(question), false, false);
+    super::live::STOP_ASKED.store(stop_asked, std::sync::atomic::Ordering::Relaxed);
     let built = msgs.len().saturating_sub(1); // a mensagem da pergunta (com instruções e material)
     slot.lock().map_err(|_| "A LLM falhou")?.work = term; // tarefa: o painel de trabalho mostra cada passo
-    for step in 0..=steps + 3 {
+    let (mut last_write, mut extended): (Option<usize>, bool) = (None, false);
+    for step in 0..=steps + 9 {
+        if step > limit && term && !extended && last_write.is_some_and(|w| step - w <= 2) {
+            extended = true; // os passos acabaram no meio de uma edição: termina o trabalho em vez de largar pela metade
+            limit = step + 6;
+        }
         if step > limit {
             break;
         }
@@ -99,6 +123,23 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
                 limit = limit.max(step + 2);
                 super::nudge::retry(&mut msgs, slot, super::nudge::WEB)?;
                 continue;
+            } else if !verify_nudged && !empty && refused < 2 && slot.lock().is_ok_and(|s| {
+                // "está rodando" sem ferramenta nenhuma, ou "testei" sem nenhum teste de verdade (curl, requisição)
+                let said = super::clean(&s.raw);
+                (step == 0 && super::nudge::checked(&said)) || (!probed && super::nudge::tested(&said))
+            }) {
+                verify_nudged = true; // disse "testei", "está rodando" sem ter chamado nenhuma ferramenta
+                force_tool = true;
+                limit = limit.max(step + 3);
+                super::nudge::retry(&mut msgs, slot, super::nudge::VERIFY)?;
+                continue;
+            } else if term && !wrote && made_nudged < 2 && !empty && refused < 2 && super::nudge::makes(question) {
+                made_nudged += 1; // pediu para criar/mudar e ele só olhou (ou repetiu a resposta anterior)
+                force_tool = true;
+                limit = limit.max(step + 4);
+                let warn = if made_nudged == 1 { super::nudge::MADE.to_string() } else { super::nudge::made_again(question) };
+                super::nudge::retry(&mut msgs, slot, &warn)?;
+                continue;
             } else if stop_asked && !stop_called && !stop_nudged && !empty && refused < 2 {
                 stop_nudged = true; // pediu para parar um servidor e ele só olhou (ou disse "vou parar")
                 force_tool = true;
@@ -127,11 +168,28 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
         if name == CUT {
             refused += 1; // dois cortes seguidos: as ferramentas saem e ele responde em texto
         }
+        let key = format!("{name} {}", args.split_whitespace().collect::<String>());
         let result = if let Some(r) = super::nudge::again(&name, &args, &mut seen) {
             r
+        } else if blocked.contains(&key) {
+            refused += 1; // a mesma chamada que já foi recusada: com 2, as ferramentas saem e ele responde
+            format!("NÃO REPETIDO: essa mesma chamada ({name}) já foi recusada acima e seria recusada de novo. Faça OUTRA \
+                coisa (leia o motivo da recusa e siga a sugestão dela) ou responda ao usuário o que aconteceu.")
+        } else if name == DUMP {
+            refused += 1;
+            "NÃO GRAVADO: você começou a escrever um arquivo inteiro como código no TEXTO da resposta, e isso não cria \
+             nada (cortei para não perder tempo). Grave o arquivo com a ferramenta escrever_arquivo (caminho completo e o \
+             conteúdo inteiro), um arquivo por chamada, e só depois responda em texto curto.".to_string()
         } else if name == CUT {
             "SUA CHAMADA FOI CORTADA no limite de tamanho e NADA foi feito. Divida em partes menores: um arquivo \
              mais curto, ou crie o essencial e complete depois com editar_arquivo.".to_string()
+        } else if let Some(lib) = (matches!(name.as_str(), "terminal" | "escrever_arquivo" | "editar_arquivo" | "iniciar_servidor")
+            && !super::nudge::wants_db(&known(&msgs, built, question))).then(|| {
+                let body = ["comando", "conteudo", "trecho_novo"].iter().filter_map(|k| v[*k].as_str()).collect::<Vec<_>>().join("\n");
+                super::nudge::uses_db(&body)
+            }).flatten() {
+            super::note(slot, format!("não usou banco ({lib})"));
+            super::nudge::NO_DB.to_string()
         } else if name == "terminal" {
             shell::run(v["comando"].as_str().unwrap_or(""), slot)
         } else if name == "escrever_arquivo" {
@@ -145,7 +203,7 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
                 *n -= 1;
                 format!("NÃO GRAVADO: {path} já existia antes desta tarefa. Não reescreva arquivos existentes: leia com \
                          ler_arquivo e mude só o trecho necessário com editar_arquivo.")
-            } else if *n > 2 {
+            } else if *n > 2 && full.exists() {
                 refused += 1;
                 format!("NÃO GRAVADO: você já gravou {path} {} vezes nesta tarefa. Pare de regravar: os arquivos estão \
                          prontos. Responda agora ao usuário, em texto, com o que foi criado e como executar.", *n - 1)
@@ -174,27 +232,73 @@ pub fn answer(mut msgs: Vec<Value>, question: &str, slot: &Slot, task: bool) -> 
         };
         let full = files::resolve(v["caminho"].as_str().unwrap_or("").trim());
         let result = if (name == "escrever_arquivo" || name == "editar_arquivo") && !result.starts_with("N") {
-            result + &super::jsx::check(&full) + &super::jsx::build(&full) + &super::style::check(&full) + &super::style::audit(&full)
+            result + &super::jsx::check(&full) + &super::api::check(&full) + &super::live::stale_hint(&full) + &super::jsx::build(&full) + &super::style::check(&full) + &super::style::audit(&full)
         } else if name == "ler_arquivo" && !result.starts_with("O usuário") {
             result + &super::style::audit(&full) // fatos do HTML: ele não pode dizer que já está semântico
         } else {
             result
         };
+        if result.starts_with("NÃO EXECUTADO") || result.starts_with("O usuário RECUSOU") {
+            blocked.push(key);
+        }
         last_bad = name == CUT || super::nudge::bad(&name, &result);
         acted |= super::nudge::acted(&name, &result);
+        let saved = matches!(name.as_str(), "escrever_arquivo" | "editar_arquivo") && super::nudge::acted(&name, &result);
+        if saved {
+            super::scope::touched(&full);
+            last_write = Some(step);
+        }
+        wrote |= saved;
         stop_called |= name == "parar_servidor";
+        probed |= name == "requests_http" || (name == "terminal" && ["curl", "wget", "http"].iter().any(|w| args.contains(w)));
         if result.starts_with("NÃO ") || name == CUT {
             // a recusa aparece para quem acompanha (no CLI, no stderr), não só para o modelo
             let why: String = result.chars().take(90).collect();
             super::note(slot, format!("falhou: {why}"));
         }
         super::work::result(slot, &name, &result);
+        super::trace(&format!("--> {name} {}\n<-- {}", args.chars().take(4000).collect::<String>(), result.chars().take(3000).collect::<String>()));
         let call = json!({ "id": id, "type": "function", "function": { "name": name, "arguments": args } });
         msgs.push(json!({ "role": "assistant", "content": "", "tool_calls": [call] }));
         msgs.push(json!({ "role": "tool", "tool_call_id": id, "content": result }));
         super::context::lighten(&mut msgs, &base, &mut written);
     }
+    // os passos acabaram logo depois de uma ferramenta: sem esta volta, a resposta fica vazia
+    if slot.lock().is_ok_and(|s| super::clean(&s.raw).trim().is_empty()) {
+        msgs.push(json!({ "role": "user", "content": format!("Os passos acabaram. Responda agora ao usuário, em texto e \
+            sem chamar ferramentas: o que você fez, o que funcionou e o que faltou (com o erro, se houve). Pedido: {question}") }));
+        turn(&msgs, slot, None, false)?;
+    }
     Ok(())
+}
+
+/// Terminou sem texto nenhum (passos acabaram, volta vazia): um resumo do que foi feito, a
+/// partir das notas, para o usuário não ficar sem resposta.
+pub fn fallback(slot: &Slot) {
+    if let Ok(mut s) = slot.lock() {
+        if super::clean(&s.raw).trim().is_empty() {
+            // nem assim veio texto: um resumo do que foi feito, para o usuário não ficar sem resposta
+            super::trace(&format!("(volta final vazia; o modelo escreveu: {:?})", s.raw.chars().take(400).collect::<String>()));
+            let did: Vec<&str> = s.notes.iter().map(String::as_str)
+                .filter(|n| ["escreveu:", "editou:", "servidor:", "executando:", "abrindo no seu navegador:", "já rodando:"].iter().any(|p| n.starts_with(p)))
+                .filter(|n| !n.strip_prefix("executando:").is_some_and(|c| looked(c))) // só olhou: não é o que ele fez
+                .collect();
+            s.raw = if did.is_empty() {
+                "Os passos desta tarefa acabaram antes de eu terminar, e não cheguei a mudar nada. Peça de novo, se quiser, que eu continuo.".into()
+            } else {
+                format!("Os passos desta tarefa acabaram antes de eu terminar. O que fiz:\n- {}\nPeça para eu continuar de onde parei.", did.join("\n- "))
+            };
+        }
+    }
+}
+
+/// Um comando que só lê (cat, ls, grep, curl GET...): não mudou nada.
+fn looked(cmd: &str) -> bool {
+    let c = cmd.trim();
+    let first = c.split_whitespace().next().unwrap_or("");
+    let reads = ["cat", "ls", "grep", "find", "head", "tail", "pwd", "ps", "ss", "lsof", "netstat", "tree", "wc", "node", "which"];
+    (reads.contains(&first) && !c.contains('>') && (first != "node" || c.contains("--check")))
+        || (c.starts_with("sed -n")) || (first == "curl" && !c.contains("-X") && !c.contains(" -d"))
 }
 
 /// O que o usuário disse (a pergunta e as anteriores) e o que as ferramentas devolveram:
@@ -257,9 +361,14 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>, force_tool: bool) -> 
     }
     let start = slot.lock().map_err(|_| "A LLM falhou")?.raw.len();
     let mut events = Events::default();
+    let mut dumped = false; // numa tarefa, despejou um arquivo inteiro como código no texto
     stream(&body.to_string(), &mut events, |piece, ev| {
         let Ok(mut st) = slot.lock() else { return false };
         st.raw.push_str(piece);
+        if offered && st.work && ev.name.is_empty() && piece.contains('\n') && code_dump(&st.raw[start..]) {
+            dumped = true; // para já: a 5 tokens/s, um arquivo no texto custa minutos e não grava nada
+            return false;
+        }
         if st.work && !ev.name.is_empty() {
             super::work::live(&mut st, &ev.name, &ev.args); // o arquivo aparece enquanto é escrito
         } else if st.work && !piece.trim().is_empty() {
@@ -272,6 +381,10 @@ fn turn(msgs: &[Value], slot: &Slot, tools: Option<Value>, force_tool: bool) -> 
         let raw = slot.lock().map_err(|_| "A LLM falhou")?.raw[start..].to_string();
         let Some((name, args)) = as_text(&raw).filter(|_| offered) else { return Ok(None) };
         (events.name, events.args) = (name, args);
+    }
+    if dumped {
+        slot.lock().map_err(|_| "A LLM falhou")?.raw.truncate(start);
+        return Ok(Some(("call_codigo".into(), DUMP.into(), "{}".into())));
     }
     slot.lock().map_err(|_| "A LLM falhou")?.raw.truncate(start);
     if events.reason == "length" {

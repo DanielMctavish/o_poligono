@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 
 use super::{note, shell, Slot};
 
+/// Quando a tarefa atual começou: o que mudou depois disso foi ela que fez.
+pub static TASK_START: std::sync::Mutex<Option<std::time::SystemTime>> = std::sync::Mutex::new(None);
+
 /// Tamanho máximo de um arquivo escrito pelo Polígono.
 const MAX_BYTES: usize = 1_000_000;
 
@@ -31,7 +34,11 @@ pub fn write(path: &str, content: &str, slot: &Slot) -> String {
     let exists = full.exists();
     // reescrever um arquivo grande de memória perde código: para mudar parte dele, editar_arquivo
     let old_lines = if exists { std::fs::read_to_string(&full).map_or(0, |t| t.lines().count()) } else { 0 };
-    if old_lines > 80 {
+    // um arquivo que ele mesmo criou nesta tarefa pode ser regravado (o limite de regravações fica no net.rs)
+    let ours = TASK_START.lock().ok().and_then(|t| *t).is_some_and(|start| {
+        std::fs::metadata(&full).and_then(|m| m.modified()).is_ok_and(|m| m >= start)
+    });
+    if old_lines > 80 && !ours {
         return format!("NÃO GRAVADO: {} já existe e tem {old_lines} linhas. Para mudar parte dele, use editar_arquivo \
                         (reescrever o arquivo inteiro arrisca perder código).", pretty(&full));
     }

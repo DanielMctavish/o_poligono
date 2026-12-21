@@ -62,7 +62,11 @@ nunca rm, e nunca diga que o sistema não permite. Sem ele pedir, nunca apague n
 destrutivo (sudo, sobrescrever, formatar, matar processos). Para criar código ou projetos (ex.: \"faça um servidor \
 express no meu desktop\"), crie a pasta do projeto e escreva cada arquivo completo com \
 escrever_arquivo (nunca com echo ou cat no terminal); depois rode com terminal o que for \
-preciso (ex.: cd na pasta e npm install). Para rodar o app ou servidor (npm run dev, npm start, \
+preciso (ex.: cd na pasta e npm install). Mantenha o projeto simples e que rode nesta máquina: \
+se o usuário não pediu um banco de dados, guarde os dados em memória ou num arquivo JSON (nada de \
+MongoDB, MySQL, Postgres ou outro serviço que talvez nem esteja instalado); instale pacotes só no \
+projeto, nunca globais (-g). Num servidor, leia a porta de process.env.PORT com um padrão \
+(const PORT = process.env.PORT || 3000), para ele poder rodar em outra porta se essa estiver ocupada. Para rodar o app ou servidor (npm run dev, npm start, \
 node index.js, flask run), NUNCA pelo terminal: use iniciar_servidor, que o deixa rodando em \
 segundo plano e devolve a URL; se o estado não for RODANDO, leia o erro, corrija e tente de novo. \
 Rodando, use abrir_no_navegador com a URL para o usuário testar, e diga a ele o endereço. Só diga \

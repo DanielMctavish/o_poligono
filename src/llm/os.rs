@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 pub const LINUX: bool = cfg!(target_os = "linux");
 
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 

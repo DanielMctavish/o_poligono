@@ -68,6 +68,35 @@ const DOMAINS: &[(&str, &[&str])] = &[
         "tokio", "serde", "rustc", "clippy"]),
 ];
 
+/// A pasta do projeto em que a última tarefa mexeu de verdade (gravou, editou ou subiu servidor):
+/// "adicione uma seção no frontend" depois continua nela, sem procurar de novo.
+pub static LAST_PROJECT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Lembra o projeto de `path` (um arquivo ou uma pasta): a pasta acima com package.json/.git/requirements.
+pub fn touched(path: &Path) {
+    let dir = if path.is_dir() { path } else { match path.parent() { Some(p) => p, None => return } };
+    let marks = ["package.json", ".git", "requirements.txt", "pyproject.toml", "Cargo.toml"];
+    let root = dir.ancestors().take(5).find(|d| marks.iter().any(|m| d.join(m).exists())).unwrap_or(dir);
+    let (desk, home) = (super::os::desktop(), super::os::home());
+    if root == desk || root == home || !root.starts_with(&home) {
+        return;
+    }
+    if let Ok(mut l) = LAST_PROJECT.lock() {
+        *l = Some(root.to_path_buf());
+    }
+}
+
+/// Uma pasta da área de trabalho citada pelo nome ("o cadastro-materiais").
+fn named(question: &str) -> Option<PathBuf> {
+    let q = question.to_lowercase();
+    std::fs::read_dir(super::os::desktop()).ok()?.flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| (e.file_name().to_string_lossy().to_lowercase(), e.path()))
+        .filter(|(n, _)| n.chars().count() >= 5 && !n.starts_with('.') && n != "poligono")
+        .find(|(n, _)| q.contains(n.as_str()))
+        .map(|(_, p)| p)
+}
+
 pub fn of(question: &str, history: &[(String, String)]) -> Scope {
     let words = text::words(question);
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
@@ -91,7 +120,9 @@ pub fn of(question: &str, history: &[(String, String)]) -> Scope {
     }
     // "edite o arquivo que você fez": o projeto é o citado na conversa recente
     if task && project.is_none() {
-        project = history.iter().rev().take(3).find_map(|(q, a)| path_in(a).or_else(|| path_in(q))).filter(|p| p.is_dir());
+        project = named(question)
+            .or_else(|| history.iter().rev().take(3).find_map(|(q, a)| path_in(a).or_else(|| path_in(q))).filter(|p| p.is_dir()))
+            .or_else(|| if history.is_empty() { None } else { LAST_PROJECT.lock().ok()?.clone().filter(|p| p.is_dir()) });
     }
     let mut domains: Vec<&'static str> = DOMAINS.iter().filter(|(_, keys)| has(keys)).map(|(d, _)| *d).collect();
     if let Some(p) = &project {
@@ -182,10 +213,11 @@ pub fn misfit(cmd: &str, cwd: &Path) -> Option<String> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let mut dir = cwd.to_path_buf();
     for part in cmd.split("&&").flat_map(|p| p.split(';')) {
-        let w: Vec<&str> = part.split_whitespace().collect();
+        let owned = words(part);
+        let w: Vec<&str> = owned.iter().map(String::as_str).collect();
         let (file, wrong) = match w.as_slice() {
             ["cd", d, ..] => {
-                let p = super::files::resolve(d.trim_matches(|c| c == '"' || c == '\''));
+                let p = super::files::resolve(d);
                 dir = if p.is_absolute() { p } else { dir.join(d) };
                 continue;
             }
@@ -210,6 +242,27 @@ pub fn misfit(cmd: &str, cwd: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// As palavras de um comando como o shell as vê: aspas juntam ("Área de trabalho" é uma
+/// palavra só) e somem; `\ ` é um espaço dentro da palavra.
+pub fn words(cmd: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quote, mut any) = (Vec::new(), String::new(), None, false);
+    let mut chars = cmd.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (None, '"' | '\'') => { quote = Some(c); any = true; }
+            (Some(q), c) if c == q => quote = None,
+            (None, '\\') => { if let Some(n) = chars.next() { cur.push(n); any = true; } }
+            (None, c) if c.is_whitespace() => {
+                if any || !cur.is_empty() { out.push(std::mem::take(&mut cur)); }
+                any = false;
+            }
+            (_, c) => { cur.push(c); any = true; }
+        }
+    }
+    if any || !cur.is_empty() { out.push(cur); }
+    out
 }
 
 const SKIP: &[&str] = &["node_modules", ".git", "dist", "build", ".next", "target", ".vite", "coverage", ".cache"];
@@ -255,6 +308,21 @@ fn walk(d: &Path, r: &Path, level: usize, out: &mut Vec<String>) {
         } else {
             out.push(p.strip_prefix(r).unwrap_or(&p).display().to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_words {
+    #[test]
+    fn aspas_juntam_o_caminho() {
+        assert_eq!(super::words(r#"cd "/home/a/Área de trabalho/x" && ls"#), ["cd", "/home/a/Área de trabalho/x", "&&", "ls"]);
+        assert_eq!(super::words(r"cd /home/a/Área\ de\ trabalho"), ["cd", "/home/a/Área de trabalho"]);
+        let tmp = std::env::temp_dir().join("poligono teste scope");
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("package.json"), "{}").unwrap();
+        let cmd = format!("cd \"{}\" && npm install", tmp.display());
+        assert_eq!(super::misfit(&cmd, std::path::Path::new("/")), None);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
 

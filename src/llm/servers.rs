@@ -72,7 +72,7 @@ pub fn call(name: &str, v: &Value, slot: &Slot) -> Option<String> {
     let ask = |what: String| shell::mode() != shell::Mode::Ask || shell::approved(&what, slot);
     Some(match name {
         "iniciar_servidor" => {
-            let (cmd, dir) = (arg("comando"), arg("pasta"));
+            let (mut cmd, dir) = (arg("comando"), arg("pasta"));
             let dir = if dir.is_empty() { shell::cwd() } else { super::files::resolve(&dir) };
             if cmd.is_empty() {
                 return Some("Comando vazio.".into());
@@ -85,8 +85,49 @@ pub fn call(name: &str, v: &Value, slot: &Slot) -> Option<String> {
                 note(slot, format!("recusado: {cmd}"));
                 return Some(format!("O usuário RECUSOU iniciar `{cmd}`. Diga a ele o comando para rodar."));
             }
+            // o código mudou depois que o servidor subiu: ele roda a versão antiga; reinicia na mesma porta
+            let restarted = super::live::stale(&dir).and_then(|(port, pid)| {
+                super::live::stop_ours(pid).then_some(port)
+            });
+            if let Some(port) = restarted {
+                note(slot, format!("reiniciando: porta {port}"));
+                if !cmd.contains("PORT=") {
+                    cmd = format!("PORT={port} {cmd}");
+                }
+            }
+            if let Some(port) = super::live::serving(&dir).filter(|_| restarted.is_none()) {
+                // o servidor deste projeto já está no ar: outra cópia só bateria na mesma porta
+                note(slot, format!("já rodando: porta {port}"));
+                return Some(format!("JÁ ESTÁ RODANDO: o servidor deste projeto ({}) já está no ar em http://localhost:{port}. \
+                    NÃO inicie outro nem mude a porta: siga com o pedido do usuário usando esse endereço.", super::files::pretty(&dir)));
+            }
             note(slot, format!("servidor: {cmd}"));
-            start(&cmd, dir, slot)
+            super::scope::touched(&dir);
+            let first = start(&cmd, dir.clone(), slot);
+            let first = match restarted {
+                Some(port) => format!("REINICIADO: o código mudou depois que o servidor da porta {port} subiu (ele rodava a \
+                    versão ANTIGA); parei essa versão e iniciei de novo com o código novo. Teste agora as rotas.\n{first}"),
+                None => first,
+            };
+            // porta ocupada por outro programa: tenta uma vez numa porta livre (o código lê process.env.PORT)
+            // (o Express 5 não lança EADDRINUSE: diz "rodando em :3000" e sai; a porta é de outro programa)
+            let silent = || first.contains("O PROCESSO TERMINOU").then(|| find_url(&first)).flatten()
+                .and_then(|u| u.split(':').nth(2).and_then(|p| p.split('/').next()?.parse::<u16>().ok()))
+                .filter(|&p| answers(&format!("http://localhost:{p}")));
+            match super::live::busy_port(&first).or_else(silent).filter(|&p| !cmd.contains("PORT=") && !super::live::taken_by_us(p)) {
+                Some(busy) => {
+                    let free = super::live::free_port(busy);
+                    let again = format!("PORT={free} {cmd}");
+                    let second = start(&again, dir, slot);
+                    if second.contains("ESTADO: RODANDO") {
+                        format!("A porta {busy} estava ocupada por outro programa (não mexi nele), então iniciei na porta {free} \
+                            com `{again}`.\n{second}")
+                    } else {
+                        first
+                    }
+                }
+                None => first,
+            }
         }
         "abrir_no_navegador" => {
             let mut url = arg("url").trim().to_string();
@@ -107,6 +148,14 @@ pub fn call(name: &str, v: &Value, slot: &Slot) -> Option<String> {
                     não diga que está rodando. Site estático (só HTML/CSS/JS, sem package.json)? Abra o arquivo direto: \
                     abrir_no_navegador com o caminho do index.html. Projeto com package.json? Inicie com iniciar_servidor e \
                     use a URL que ele devolver."));
+            }
+            if web && local {
+                if let Some(code) = http_status(&url).filter(|c| *c == 404) {
+                    note(slot, format!("{url} responde {code}"));
+                    return Some(format!("NÃO ABERTO: {url} responde {code} (não há página nesse endereço; o usuário veria um erro). \
+                        Abra um endereço que tenha página: o frontend (o index.html, pelo caminho do arquivo, ou a rota que o \
+                        servidor usa para ele) ou uma rota da API que existe (ex.: /api/...)."));
+                }
             }
             if !ask(format!("abrir no seu navegador:  {url}")) {
                 note(slot, format!("recusado: {url}"));
@@ -209,6 +258,7 @@ fn start(cmd: &str, dir: PathBuf, slot: &Slot) -> String {
     if alive {
         rep.push_str("Ele continua rodando enquanto o Polígono estiver aberto; parar_servidor encerra.\n");
     }
+    rep.push_str(&super::live::busy_hint(&text));
     rep
 }
 
@@ -272,6 +322,16 @@ fn find_url(log: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// O código HTTP de um GET no endereço (local), se responder.
+fn http_status(url: &str) -> Option<u16> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(3)).redirects(5).build();
+    match agent.get(url).call() {
+        Ok(r) => Some(r.status()),
+        Err(ureq::Error::Status(code, _)) => Some(code),
+        Err(_) => None,
+    }
 }
 
 /// A porta do endereço aceita conexão?
